@@ -1,0 +1,33 @@
+name: summit
+description: "A simple offline-first student attendance tracker."
+publish_to: "none"
+version: 1.2.0+1
+
+environment:
+    sdk: ^3.14.3
+
+flutter_launcher_icons:
+    android: true
+    ios: true
+    image_path: "assets/icon/app_icon.png"
+    adaptive_icon_background: "#F7F6F0"
+    adaptive_icon_foreground: "assets/icon/app_icon.png"
+
+dependencies:
+    flutter:
+        sdk: flutter
+    material_ui: ^1.1.0
+    shared_preferences: ^2.5.4
+    path_provider: ^2.1.5
+    share_plus: ^10.1.4
+    flutter_local_notifications: ^19.4.1
+    timezone: ^0.10.1
+
+dev_dependencies:
+    flutter_test:
+        sdk: flutter
+    flutter_lints: ^6.0.0
+    flutter_launcher_icons: ^0.14.4
+
+flutter:
+    uses-material-design: true
