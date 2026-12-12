@@ -28,8 +28,9 @@ Map<String, List<LectureSlot>> createDefaultWeeklySlots(
     final slots = <LectureSlot>[];
     var start = AppConfig.firstLectureMinutes;
     for (var i = 0; i < AppConfig.defaultLectureCount; i++) {
-      if (i == AppConfig.breakAfterLecture)
+      if (i == AppConfig.breakAfterLecture) {
         start += AppConfig.breakDurationMinutes;
+      }
       final subject = subjects[i % subjects.length];
       slots.add(
         LectureSlot(

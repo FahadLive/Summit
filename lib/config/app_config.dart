@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AppConfig {
-  static const appName = 'Attend';
+  static const appName = 'Summit';
   static const defaultGoal = 85.0;
   static const firstLectureMinutes = 9 * 60 + 30;
   static const lectureDurationMinutes = 60;
@@ -17,29 +17,22 @@ class AppConfig {
   ];
   static const weekendDays = <int>[DateTime.saturday, DateTime.sunday];
   static const defaultSubjects = <String>[
-    'Mathematics',
-    'Artificial Intelligence',
-    'Microcontrollers',
-    'Computer Networks',
-    'Software Engineering',
-    'Open Elective',
+    'Compiler Design',
+    'Advanced Computing Systems',
+    'Deep Learning',
+    'Fundamentals of Cyber Security',
+    'Systems Lab',
+    'Energy Management',
   ];
   static const defaultSubjectNames = <String>[
-    'Mathematics',
-    'Artificial Intelligence',
-    'Microcontrollers',
-    'Computer Networks',
-    'Software Engineering',
-    'Open Elective',
+    'Compiler Design',
+    'Advanced Computing Systems',
+    'Deep Learning',
+    'Fundamentals of Cyber Security',
+    'Systems Lab',
+    'Energy Management',
   ];
-  static const defaultTags = <String>[
-    'NSS',
-    'College event',
-    'Competition',
-    'Workshop',
-    'Sports',
-    'Other',
-  ];
+  static const defaultTags = <String>['NSS', 'Association event', 'Other'];
 }
 
 class AppColors {

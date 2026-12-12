@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/syllabus_coverage.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.app, required this.openTimetable});
@@ -147,6 +148,7 @@ class HomeScreen extends StatelessWidget {
                                 _message(context, 'Status cleared');
                             },
                     ),
+                    SyllabusCoverageButton(app: app, date: today, slot: slot),
                     if (_dutyTagFor(today, slot) != null) ...[
                       const SizedBox(height: 6),
                       StatusChip(

@@ -1,13 +1,19 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/syllabus_management.dart';
 import '../services/notification_service.dart';
 
 class ManageScreen extends StatelessWidget {
@@ -84,6 +90,10 @@ class ManageScreen extends StatelessWidget {
           ),
         ),
       ),
+      if (app.syllabusEnabled) ...[
+        const SizedBox(height: 14),
+        SyllabusManagementSection(app: app),
+      ],
       const SizedBox(height: 14),
       SectionTitle(
         'Duty leaves',
@@ -112,6 +122,26 @@ class ManageScreen extends StatelessWidget {
             const Text(
               'Used in attendance targets.',
               style: TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+            const Divider(height: 18),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Syllabus tracking'),
+              subtitle: const Text(
+                'Record topics, notes and links for each class.',
+                style: TextStyle(fontSize: 11),
+              ),
+              value: app.syllabusEnabled,
+              onChanged: (value) async {
+                await app.setSyllabusEnabled(value);
+                if (context.mounted)
+                  _message(
+                    context,
+                    value
+                        ? 'Syllabus tracking enabled'
+                        : 'Syllabus tracking hidden; data preserved',
+                  );
+              },
             ),
           ],
         ),
@@ -575,18 +605,27 @@ class ManageScreen extends StatelessWidget {
     final csv =
         '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
     try {
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/attendance_${DateTime.now().millisecondsSinceEpoch}.csv',
-      );
-      await file.writeAsString(csv, flush: true);
-      await Share.shareXFiles([
-        XFile(file.path, mimeType: 'text/csv'),
-      ], text: 'Attendance export');
+      final bytes = Uint8List.fromList(utf8.encode(csv));
+      final fileName =
+          'attendance_${DateTime.now().millisecondsSinceEpoch}.csv';
+
+      final XFile xfile;
+      if (kIsWeb) {
+        xfile = XFile.fromData(bytes, mimeType: 'text/csv', name: fileName);
+      } else {
+        final dir = await getTemporaryDirectory();
+        final file = File('${dir.path}/$fileName');
+        await file.writeAsBytes(bytes, flush: true);
+        xfile = XFile(file.path, mimeType: 'text/csv', name: fileName);
+      }
+
+      await Share.shareXFiles([xfile], text: 'Attendance export');
       if (context.mounted)
         _message(context, '${rows.length - 1} record(s) exported');
-    } catch (_) {
-      if (context.mounted) _message(context, 'Could not create the CSV file');
+    } catch (error, stack) {
+      debugPrint('CSV export failed: $error\n$stack');
+      if (context.mounted)
+        _message(context, 'Could not create the CSV file: $error');
     }
   }
 

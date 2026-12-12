@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/syllabus_coverage.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.app});
@@ -192,6 +193,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                               );
                               if (mounted) _showMessage('Status cleared');
                             },
+                    ),
+                    SyllabusCoverageButton(
+                      app: widget.app,
+                      date: selected,
+                      slot: slot,
                     ),
                     if (_dutyTagFor(slot) != null) ...[
                       const SizedBox(height: 6),

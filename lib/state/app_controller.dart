@@ -1,5 +1,7 @@
 import 'dart:math';
+import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
@@ -23,6 +25,9 @@ class AppController extends ChangeNotifier {
   };
   Map<String, AttendanceStatus> dutyDateResolutions = {};
   Map<String, AttendanceStatus> dutySubjectResolutions = {};
+  bool syllabusEnabled = true;
+  List<SyllabusCourse> syllabusCourses = [];
+  List<ClassCoverage> classCoverages = [];
 
   Future<void> initialize() async {
     final data = await _store.load();
@@ -61,6 +66,13 @@ class AppController extends ChangeNotifier {
       );
       dutyDateResolutions = _readResolutions(data['dutyDateResolutions']);
       dutySubjectResolutions = _readResolutions(data['dutySubjectResolutions']);
+      syllabusEnabled = data['syllabusEnabled'] as bool? ?? true;
+      syllabusCourses = (data['syllabusCourses'] as List? ?? const [])
+          .map((e) => SyllabusCourse.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      classCoverages = (data['classCoverages'] as List? ?? const [])
+          .map((e) => ClassCoverage.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
       if (subjects.isEmpty)
         subjects = [Subject(id: 'subject_0', name: 'New subject')];
       if (timetableVersions.isEmpty)
@@ -71,6 +83,14 @@ class AppController extends ChangeNotifier {
             subjectNames: {for (final s in subjects) s.id: s.name},
           ),
         ];
+    }
+    if (syllabusCourses.isEmpty) {
+      try {
+        final bundled = await rootBundle.loadString('s6_syllabus.json');
+        _mergeSyllabusJson(jsonDecode(bundled) as Map<String, dynamic>);
+      } catch (_) {
+        /* The app remains usable if the optional syllabus seed is unavailable. */
+      }
     }
     loading = false;
     await _persist();
@@ -91,6 +111,9 @@ class AppController extends ChangeNotifier {
     'dutySubjectResolutions': dutySubjectResolutions.map(
       (k, v) => MapEntry(k, v.name),
     ),
+    'syllabusEnabled': syllabusEnabled,
+    'syllabusCourses': syllabusCourses.map((e) => e.toJson()).toList(),
+    'classCoverages': classCoverages.map((e) => e.toJson()).toList(),
   };
   Future<void> _persist() => _store.save(_toJson());
   Map<String, AttendanceStatus> _readResolutions(dynamic raw) {
@@ -183,7 +206,13 @@ class AppController extends ChangeNotifier {
       (entry) => entry.subjectId == id,
     );
     final usedInDutyLeave = dutyLeaves.any((leave) => leave.subjectId == id);
-    return !usedInTimetable && !usedInAttendance && !usedInDutyLeave;
+    final usedInSyllabus =
+        syllabusCourses.any((course) => course.subjectId == id) ||
+        classCoverages.any((coverage) => coverage.subjectId == id);
+    return !usedInTimetable &&
+        !usedInAttendance &&
+        !usedInDutyLeave &&
+        !usedInSyllabus;
   }
 
   Future<bool> deleteSubject(String id) async {
@@ -558,6 +587,592 @@ class AppController extends ChangeNotifier {
     if (presentOrSettled) return DayMark.fullAttendance;
     if (allAbsent) return DayMark.fullAbsent;
     return DayMark.partial;
+  }
+
+  // Syllabus tracking -------------------------------------------------------
+  SyllabusCourse? courseForSubject(String subjectId) {
+    for (final course in syllabusCourses) {
+      if (course.subjectId == subjectId) return course;
+    }
+    return null;
+  }
+
+  SyllabusCourse? courseByCode(String courseCode) {
+    for (final course in syllabusCourses) {
+      if (course.courseCode == courseCode) return course;
+    }
+    return null;
+  }
+
+  ClassCoverage? coverageForSlot(DateTime date, String slotId) {
+    final key = '${dateKey(date)}|$slotId';
+    for (final item in classCoverages) {
+      if (item.storageKey == key) return item;
+    }
+    return null;
+  }
+
+  List<ClassCoverage> coveragesForTopic(String courseCode, String topicId) =>
+      classCoverages
+          .where(
+            (item) =>
+                item.courseCode == courseCode &&
+                item.topicIds.contains(topicId),
+          )
+          .toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
+
+  SyllabusTopic? nextSuggestedTopic(SyllabusCourse course) {
+    for (final id in course.teachingSequence) {
+      final topic = course.topicById(id);
+      if (topic != null && topic.progress != TopicProgress.completed)
+        return topic;
+    }
+    return null;
+  }
+
+  Future<void> setSyllabusEnabled(bool value) async {
+    syllabusEnabled = value;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> importSyllabusJson(String source) async {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic> || decoded['courses'] is! List) {
+      throw const FormatException(
+        'Expected a syllabus JSON object containing a courses array.',
+      );
+    }
+    _validateSyllabusJson(decoded);
+    _mergeSyllabusJson(decoded);
+    await _persist();
+    notifyListeners();
+  }
+
+  void _validateSyllabusJson(Map<String, dynamic> json) {
+    final incoming = json['courses'];
+    if (incoming is! List || incoming.isEmpty)
+      throw const FormatException('No courses found in the syllabus JSON.');
+    final courseCodes = <String>{};
+    for (final value in incoming) {
+      if (value is! Map)
+        throw const FormatException('Each course must be a JSON object.');
+      final course = Map<String, dynamic>.from(value);
+      final code = (course['course_code'] ?? '').toString().trim();
+      final title = (course['title'] ?? '').toString().trim();
+      if (code.isEmpty || title.isEmpty)
+        throw const FormatException(
+          'Every course needs a course_code and title.',
+        );
+      if (!courseCodes.add(code))
+        throw FormatException('Duplicate course code: $code');
+      if (course['modules'] is! List)
+        throw FormatException('Course $code must contain a modules array.');
+      final topicIds = <String>{};
+      for (final moduleValue in course['modules'] as List) {
+        if (moduleValue is! Map)
+          throw FormatException('A module in $code is not a JSON object.');
+        final module = Map<String, dynamic>.from(moduleValue);
+        if (module['topics'] is! List)
+          throw FormatException(
+            'A module in $code must contain a topics array.',
+          );
+        for (final topicValue in module['topics'] as List) {
+          if (topicValue is! Map)
+            throw FormatException('A topic in $code is not a JSON object.');
+          final topic = Map<String, dynamic>.from(topicValue);
+          final id = (topic['id'] ?? '').toString().trim();
+          final topicTitle = (topic['title'] ?? '').toString().trim();
+          if (id.isEmpty || topicTitle.isEmpty)
+            throw FormatException(
+              'Every topic in $code needs an id and title.',
+            );
+          if (!topicIds.add(id))
+            throw FormatException('Duplicate topic ID in $code: $id');
+        }
+      }
+    }
+  }
+
+  void _mergeSyllabusJson(Map<String, dynamic> json) {
+    final incoming = json['courses'];
+    if (incoming is! List || incoming.isEmpty)
+      throw const FormatException('No courses found in the syllabus JSON.');
+    for (final rawValue in incoming) {
+      final raw = Map<String, dynamic>.from(rawValue as Map);
+      final code = (raw['course_code'] ?? '').toString().trim();
+      final title = (raw['title'] ?? '').toString().trim();
+      if (code.isEmpty || title.isEmpty)
+        throw const FormatException(
+          'Every course needs a course_code and title.',
+        );
+      final oldIndex = syllabusCourses.indexWhere((c) => c.courseCode == code);
+      final old = oldIndex < 0 ? null : syllabusCourses[oldIndex];
+      final oldTopics = {
+        for (final topic in old?.topics ?? const <SyllabusTopic>[])
+          topic.id: topic,
+      };
+      final modules = <SyllabusModule>[];
+      for (final moduleValue in (raw['modules'] as List? ?? const [])) {
+        final moduleRaw = Map<String, dynamic>.from(moduleValue as Map);
+        final moduleNo = (moduleRaw['module_no'] as num?)?.toInt() ?? 0;
+        final topics = <SyllabusTopic>[];
+        for (final topicValue in (moduleRaw['topics'] as List? ?? const [])) {
+          final topicRaw = Map<String, dynamic>.from(topicValue as Map);
+          final topicId = (topicRaw['id'] ?? '').toString();
+          final previous = oldTopics[topicId];
+          topics.add(
+            SyllabusTopic(
+              id: topicId,
+              title: previous?.title ?? (topicRaw['title'] ?? '').toString(),
+              progress: previous?.progress ?? TopicProgress.notStarted,
+              resources: previous?.resources ?? const [],
+            ),
+          );
+        }
+        final oldModule = old?.modules
+            .where((m) => m.moduleNo == moduleNo)
+            .toList();
+        modules.add(
+          SyllabusModule(
+            id: '$code-M$moduleNo',
+            moduleNo: moduleNo,
+            title: oldModule != null && oldModule.isNotEmpty
+                ? oldModule.first.title
+                : (moduleRaw['title'] ?? 'Module $moduleNo').toString(),
+            contactHours: moduleRaw['contact_hours'] as num?,
+            topics: topics,
+          ),
+        );
+      }
+      final incomingIds = modules
+          .expand((m) => m.topics)
+          .map((t) => t.id)
+          .toSet();
+      // Keep user-added topics/modules when re-importing the official JSON.
+      for (final oldModule in old?.modules ?? const <SyllabusModule>[]) {
+        final customTopics = oldModule.topics
+            .where((t) => !incomingIds.contains(t.id))
+            .toList();
+        if (customTopics.isEmpty) continue;
+        final moduleIndex = modules.indexWhere(
+          (m) => m.moduleNo == oldModule.moduleNo,
+        );
+        if (moduleIndex >= 0) {
+          modules[moduleIndex] = modules[moduleIndex].copyWith(
+            topics: [...modules[moduleIndex].topics, ...customTopics],
+          );
+        } else {
+          modules.add(oldModule);
+        }
+      }
+      final allIds = modules.expand((m) => m.topics).map((t) => t.id).toSet();
+      final suppliedSequence = List<String>.from(
+        raw['suggested_teaching_sequence'] ?? const [],
+      ).where(allIds.contains).toSet().toList();
+      final preservedSequence = (old?.teachingSequence ?? const <String>[])
+          .where((id) => allIds.contains(id) && !suppliedSequence.contains(id));
+      final sequence = <String>[
+        ...suppliedSequence,
+        ...preservedSequence,
+        ...modules.expand(
+          (m) => m.topics
+              .map((t) => t.id)
+              .where(
+                (id) =>
+                    !suppliedSequence.contains(id) &&
+                    !preservedSequence.contains(id),
+              ),
+        ),
+      ];
+      String? subjectId = old?.subjectId;
+      if (subjectId == null || subjectById(subjectId) == null) {
+        final existing = subjects
+            .where((s) => s.name.trim().toLowerCase() == title.toLowerCase())
+            .toList();
+        subjectId = existing.isEmpty ? null : existing.first.id;
+      }
+      final parsedResources = (raw['resources'] as List? ?? const [])
+          .map((e) => SyllabusResource.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      final labLinksRaw = raw['lab_links'];
+      final labLinks = labLinksRaw is Map
+          ? labLinksRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : <String, String>{};
+      final course = SyllabusCourse(
+        courseCode: code,
+        title: title,
+        credits: raw['credits'] as num?,
+        subjectId: subjectId,
+        modules: modules,
+        teachingSequence: sequence,
+        sequenceRationale: (raw['sequence_rationale'] ?? '').toString(),
+        labLinks: labLinks,
+        resources: parsedResources.isNotEmpty
+            ? parsedResources
+            : old?.resources ?? const [],
+      );
+      if (oldIndex >= 0) {
+        syllabusCourses[oldIndex] = course;
+      } else {
+        syllabusCourses = [...syllabusCourses, course];
+      }
+    }
+  }
+
+  Future<void> mapSyllabusCourse(String courseCode, String subjectId) async {
+    syllabusCourses = syllabusCourses
+        .map(
+          (c) =>
+              c.courseCode == courseCode ? c.copyWith(subjectId: subjectId) : c,
+        )
+        .toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> saveClassCoverage({
+    required DateTime date,
+    required String courseCode,
+    required String subjectId,
+    required String? slotId,
+    required List<String> topicIds,
+    required String notes,
+    required List<SyllabusResource> resources,
+  }) async {
+    final key = slotId == null
+        ? '${dateKey(date)}|$subjectId'
+        : '${dateKey(date)}|$slotId';
+    final existingIndex = classCoverages.indexWhere((c) => c.storageKey == key);
+    if (topicIds.isEmpty && notes.trim().isEmpty && resources.isEmpty) {
+      if (existingIndex >= 0) {
+        final removed = classCoverages.removeAt(existingIndex);
+        for (final topicId in removed.topicIds) {
+          final stillCovered = classCoverages.any(
+            (item) =>
+                item.courseCode == removed.courseCode &&
+                item.topicIds.contains(topicId),
+          );
+          if (!stillCovered) {
+            final courseIndex = syllabusCourses.indexWhere(
+              (c) => c.courseCode == removed.courseCode,
+            );
+            if (courseIndex >= 0) {
+              final course = syllabusCourses[courseIndex];
+              final modules = course.modules
+                  .map(
+                    (m) => m.copyWith(
+                      topics: m.topics
+                          .map(
+                            (t) =>
+                                t.id == topicId &&
+                                    t.progress == TopicProgress.inProgress
+                                ? t.copyWith(progress: TopicProgress.notStarted)
+                                : t,
+                          )
+                          .toList(),
+                    ),
+                  )
+                  .toList();
+              syllabusCourses[courseIndex] = course.copyWith(modules: modules);
+            }
+          }
+        }
+      }
+    } else {
+      final now = DateTime.now().toIso8601String();
+      SyllabusCourse? course;
+      for (final candidate in syllabusCourses) {
+        if (candidate.courseCode == courseCode) {
+          course = candidate;
+          break;
+        }
+      }
+      final titles = <String, String>{
+        if (existingIndex >= 0) ...classCoverages[existingIndex].topicTitles,
+      };
+      for (final id in topicIds) {
+        final topic = course?.topicById(id);
+        if (topic != null) titles[id] = topic.title;
+      }
+      final item = ClassCoverage(
+        id: existingIndex >= 0
+            ? classCoverages[existingIndex].id
+            : newId('coverage'),
+        date: dateKey(date),
+        courseCode: courseCode,
+        subjectId: subjectId,
+        slotId: slotId,
+        topicIds: topicIds.toSet().toList(),
+        topicTitles: titles,
+        notes: notes.trim(),
+        resources: resources,
+        createdAt: existingIndex >= 0
+            ? classCoverages[existingIndex].createdAt
+            : now,
+        updatedAt: now,
+      );
+      if (existingIndex >= 0) {
+        classCoverages[existingIndex] = item;
+      } else {
+        classCoverages = [...classCoverages, item];
+      }
+      // First coverage moves a topic into progress, never straight to completed.
+      final updatedCourses = <SyllabusCourse>[];
+      for (final c in syllabusCourses) {
+        if (c.courseCode != courseCode) {
+          updatedCourses.add(c);
+          continue;
+        }
+        updatedCourses.add(
+          c.copyWith(
+            modules: c.modules
+                .map(
+                  (m) => m.copyWith(
+                    topics: m.topics
+                        .map(
+                          (t) =>
+                              topicIds.contains(t.id) &&
+                                  t.progress == TopicProgress.notStarted
+                              ? t.copyWith(progress: TopicProgress.inProgress)
+                              : t,
+                        )
+                        .toList(),
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+      syllabusCourses = updatedCourses;
+    }
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<bool> setTopicProgress(
+    String courseCode,
+    String topicId,
+    TopicProgress progress,
+  ) async {
+    final courseIndex = syllabusCourses.indexWhere(
+      (c) => c.courseCode == courseCode,
+    );
+    if (courseIndex < 0) return false;
+    final course = syllabusCourses[courseIndex];
+    final found = course.topicById(topicId);
+    if (found == null) return false;
+    final modules = course.modules
+        .map(
+          (m) => m.copyWith(
+            topics: m.topics
+                .map(
+                  (t) => t.id == topicId ? t.copyWith(progress: progress) : t,
+                )
+                .toList(),
+          ),
+        )
+        .toList();
+    syllabusCourses[courseIndex] = course.copyWith(modules: modules);
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> editSyllabusTopic(
+    String courseCode,
+    String topicId, {
+    String? title,
+    List<SyllabusResource>? resources,
+  }) async {
+    syllabusCourses = syllabusCourses.map((c) {
+      if (c.courseCode != courseCode) return c;
+      return c.copyWith(
+        modules: c.modules
+            .map(
+              (m) => m.copyWith(
+                topics: m.topics
+                    .map(
+                      (t) => t.id == topicId
+                          ? t.copyWith(title: title, resources: resources)
+                          : t,
+                    )
+                    .toList(),
+              ),
+            )
+            .toList(),
+      );
+    }).toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> addSyllabusModule(String courseCode, String title) async {
+    final clean = title.trim();
+    if (clean.isEmpty) return;
+    syllabusCourses = syllabusCourses.map((course) {
+      if (course.courseCode != courseCode) return course;
+      final nextNo =
+          course.modules.fold<int>(
+            0,
+            (value, module) =>
+                module.moduleNo > value ? module.moduleNo : value,
+          ) +
+          1;
+      return course.copyWith(
+        modules: [
+          ...course.modules,
+          SyllabusModule(
+            id: '$courseCode-M$nextNo',
+            moduleNo: nextNo,
+            title: clean,
+          ),
+        ],
+      );
+    }).toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> editSyllabusModule(
+    String courseCode,
+    String moduleId,
+    String title,
+  ) async {
+    final clean = title.trim();
+    if (clean.isEmpty) return;
+    syllabusCourses = syllabusCourses
+        .map(
+          (course) => course.courseCode != courseCode
+              ? course
+              : course.copyWith(
+                  modules: course.modules
+                      .map(
+                        (module) => module.id == moduleId
+                            ? module.copyWith(title: clean)
+                            : module,
+                      )
+                      .toList(),
+                ),
+        )
+        .toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  bool canDeleteSyllabusModule(String courseCode, String moduleId) {
+    SyllabusCourse? course;
+    for (final item in syllabusCourses) {
+      if (item.courseCode == courseCode) {
+        course = item;
+        break;
+      }
+    }
+    if (course == null) return false;
+    final ids = course.modules
+        .where((m) => m.id == moduleId)
+        .expand((m) => m.topics)
+        .map((t) => t.id)
+        .toSet();
+    return !classCoverages.any(
+      (coverage) =>
+          coverage.courseCode == courseCode &&
+          coverage.topicIds.any(ids.contains),
+    );
+  }
+
+  Future<bool> deleteSyllabusModule(String courseCode, String moduleId) async {
+    if (!canDeleteSyllabusModule(courseCode, moduleId)) return false;
+    final course = syllabusCourses
+        .where((c) => c.courseCode == courseCode)
+        .toList();
+    if (course.isEmpty) return false;
+    final ids = course.first.modules
+        .where((m) => m.id == moduleId)
+        .expand((m) => m.topics)
+        .map((t) => t.id)
+        .toSet();
+    syllabusCourses = syllabusCourses
+        .map(
+          (c) => c.courseCode != courseCode
+              ? c
+              : c.copyWith(
+                  modules: c.modules.where((m) => m.id != moduleId).toList(),
+                  teachingSequence: c.teachingSequence
+                      .where((id) => !ids.contains(id))
+                      .toList(),
+                ),
+        )
+        .toList();
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> addSyllabusTopic(
+    String courseCode,
+    String moduleId,
+    String title,
+  ) async {
+    final clean = title.trim();
+    if (clean.isEmpty) return;
+    final courseIndex = syllabusCourses.indexWhere(
+      (c) => c.courseCode == courseCode,
+    );
+    if (courseIndex < 0) return;
+    final course = syllabusCourses[courseIndex];
+    final id = newId('topic');
+    final modules = course.modules
+        .map(
+          (m) => m.id == moduleId
+              ? m.copyWith(
+                  topics: [
+                    ...m.topics,
+                    SyllabusTopic(id: id, title: clean),
+                  ],
+                )
+              : m,
+        )
+        .toList();
+    syllabusCourses[courseIndex] = course.copyWith(
+      modules: modules,
+      teachingSequence: [...course.teachingSequence, id],
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  bool canDeleteSyllabusTopic(String courseCode, String topicId) =>
+      !classCoverages.any(
+        (c) => c.courseCode == courseCode && c.topicIds.contains(topicId),
+      );
+
+  Future<bool> deleteSyllabusTopic(String courseCode, String topicId) async {
+    if (!canDeleteSyllabusTopic(courseCode, topicId)) return false;
+    syllabusCourses = syllabusCourses
+        .map(
+          (c) => c.courseCode != courseCode
+              ? c
+              : c.copyWith(
+                  modules: c.modules
+                      .map(
+                        (m) => m.copyWith(
+                          topics: m.topics
+                              .where((t) => t.id != topicId)
+                              .toList(),
+                        ),
+                      )
+                      .toList(),
+                  teachingSequence: c.teachingSequence
+                      .where((id) => id != topicId)
+                      .toList(),
+                ),
+        )
+        .toList();
+    await _persist();
+    notifyListeners();
+    return true;
   }
 
   Future<void> setGoal(double value) async {

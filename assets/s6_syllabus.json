@@ -1,0 +1,383 @@
+{
+  "schema_version": 1,
+  "source": "S6 Computer Science and Engineering syllabus, March 2026",
+  "courses": [
+    {
+      "course_code": "PCCST601",
+      "title": "Compiler Design",
+      "credits": 4,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "Introduction and Scanners",
+          "contact_hours": 6,
+          "topics": [
+            {"id": "CD-M1-1", "title": "Compiler structure; overview of translation (front end, optimizer, back end)"},
+            {"id": "CD-M1-2", "title": "Recognizing words; regular expressions"},
+            {"id": "CD-M1-3", "title": "From regular expression to scanner: FSA (brush-up), implementing scanners"},
+            {"id": "CD-M1-4", "title": "Hands-on: recognizing words with Lex; regular expressions in Lex"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Parsing and Top-Down Parsing",
+          "contact_hours": 10,
+          "topics": [
+            {"id": "CD-M2-1", "title": "Parsing introduction; expressing syntax (CFGs)"},
+            {"id": "CD-M2-2", "title": "Transforming grammars: eliminating left recursion"},
+            {"id": "CD-M2-3", "title": "Left factoring to eliminate backtracking; backtrack-free parsing"},
+            {"id": "CD-M2-4", "title": "Recursive descent parsers"},
+            {"id": "CD-M2-5", "title": "Table-driven LL(1) parsers"}
+          ]
+        },
+        {
+          "module_no": 3,
+          "title": "Bottom-Up Parsing, Intermediate Representations, Syntax-Driven Translation",
+          "contact_hours": 16,
+          "topics": [
+            {"id": "CD-M3-1", "title": "Shift-reduce parser"},
+            {"id": "CD-M3-2", "title": "LR(1) parsing algorithm; building LR(1) tables"},
+            {"id": "CD-M3-3", "title": "Errors in table construction; reducing the size of LR(1) tables"},
+            {"id": "CD-M3-4", "title": "Hands-on: building a calculator with YACC"},
+            {"id": "CD-M3-5", "title": "IR taxonomy; graphical IRs (syntax trees, graphs)"},
+            {"id": "CD-M3-6", "title": "Linear IRs: stack-machine code, three-address code, representing linear code"},
+            {"id": "CD-M3-7", "title": "Syntax-driven translation: introduction, translating expressions"},
+            {"id": "CD-M3-8", "title": "Syntax-driven translation: translating control-flow statements"}
+          ]
+        },
+        {
+          "module_no": 4,
+          "title": "Code Generation and Code Optimization",
+          "contact_hours": 14,
+          "topics": [
+            {"id": "CD-M4-1", "title": "Code shape: arithmetic, boolean and relational operators"},
+            {"id": "CD-M4-2", "title": "Control-flow constructs: conditionals, loops, case statements"},
+            {"id": "CD-M4-3", "title": "Procedure calls"},
+            {"id": "CD-M4-4", "title": "Code optimization: introduction, opportunities, scope"},
+            {"id": "CD-M4-5", "title": "Local optimization: local value numbering, tree-height balancing"},
+            {"id": "CD-M4-6", "title": "Regional optimization: superlocal value numbering, loop unrolling"},
+            {"id": "CD-M4-7", "title": "Global optimization: finding uninitialized variables with live sets; global code placement"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "CD-M1-1", "CD-M1-2", "CD-M1-3", "CD-M1-4",
+        "CD-M2-1", "CD-M2-2", "CD-M2-3", "CD-M2-4", "CD-M2-5",
+        "CD-M3-1", "CD-M3-2", "CD-M3-3", "CD-M3-4",
+        "CD-M3-5", "CD-M3-6", "CD-M3-7", "CD-M3-8",
+        "CD-M4-1", "CD-M4-2", "CD-M4-3", "CD-M4-4", "CD-M4-5", "CD-M4-6", "CD-M4-7"
+      ],
+      "sequence_rationale": "Scanners first (Lex is hands-on early). Top-down before bottom-up so LL(1) and FIRST/FOLLOW (lab expt 6) build intuition for LR(1). Bottom-up is followed by YACC so the grammar and tables are fresh. IRs and syntax-driven translation come next because code generation and optimization depend on them. Optimization goes last, local to global, since each level assumes the previous one.",
+      "lab_links": {"PCCSL607": "Expts 1, 2, 3, 4, 6, 7, 8, 9, 10, 11 map to this course"},
+      "resources": [
+        {"type": "textbook", "title": "Engineering a Compiler (3/e, 2023)", "authors": "Keith D. Cooper, Linda Torczon", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Lex and YACC (2/e, 1992)", "authors": "John R. Levine, Tony Mason, Doug Brown", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Compilers: Principles, Techniques and Tools (2/e)", "authors": "Aho, Sethi, Ullman", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Compiler Construction: Principles and Practice", "authors": "Kenneth C. Louden", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Modern Compiler Implementation in C (2/e)", "authors": "Andrew W. Appel", "url": null, "drive_url": null},
+        {"type": "nptel", "title": "NPTEL Compiler Design (modules 1-4)", "url": "https://archive.nptel.ac.in/courses/106/105/106105190/", "drive_url": null}
+      ]
+    },
+    {
+      "course_code": "PCCST602",
+      "title": "Advanced Computing Systems",
+      "credits": 3,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "Distributed System Models and Enabling Technologies",
+          "contact_hours": 7,
+          "topics": [
+            {"id": "ACS-M1-1", "title": "Age of internet computing: HPC vs HTC; centralized, parallel, distributed, cloud computing"},
+            {"id": "ACS-M1-2", "title": "Design objectives of HPC and HTC; IoT and cyber-physical systems"},
+            {"id": "ACS-M1-3", "title": "Multicore CPUs, multithreading, GPU computing, virtual machines"},
+            {"id": "ACS-M1-4", "title": "System models: clusters, grids, P2P systems, clouds"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Computer Clusters",
+          "contact_hours": 11,
+          "topics": [
+            {"id": "ACS-M2-1", "title": "Clustering for massive parallelism: design objectives and issues; high availability; cluster families"},
+            {"id": "ACS-M2-2", "title": "Cluster architecture; GPU clusters and components"},
+            {"id": "ACS-M2-3", "title": "Design principles; single system image; high availability through redundancy"},
+            {"id": "ACS-M2-4", "title": "Fault-tolerant cluster configurations; checkpoint and recovery"},
+            {"id": "ACS-M2-5", "title": "Cluster job and resource management: scheduling, job management, job types, migration"}
+          ]
+        },
+        {
+          "module_no": 3,
+          "title": "Virtualization",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "ACS-M3-1", "title": "Virtualization levels and comparison; VMM design requirements; OS-level virtualization"},
+            {"id": "ACS-M3-2", "title": "Virtualization structures and mechanisms; CPU, memory and I/O virtualization"},
+            {"id": "ACS-M3-3", "title": "Virtual clusters and resource management"},
+            {"id": "ACS-M3-4", "title": "Live VM migration: steps; migration of memory, files and network resources"}
+          ]
+        },
+        {
+          "module_no": 4,
+          "title": "Cloud Computing, Microservices and Containers",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "ACS-M4-1", "title": "Private, public and hybrid clouds; cloud design objectives and cost model"},
+            {"id": "ACS-M4-2", "title": "IaaS, PaaS, SaaS"},
+            {"id": "ACS-M4-3", "title": "Microservices: introduction, advantages, disadvantages"},
+            {"id": "ACS-M4-4", "title": "Interprocess communication; protocols, standards, message formats; discovery service; API gateway; service registry"},
+            {"id": "ACS-M4-5", "title": "Containers vs VMs; Docker introduction; Docker architecture, components, case study"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "ACS-M1-1", "ACS-M1-2", "ACS-M1-3", "ACS-M1-4",
+        "ACS-M3-1", "ACS-M3-2", "ACS-M3-3", "ACS-M3-4",
+        "ACS-M2-1", "ACS-M2-2", "ACS-M2-3", "ACS-M2-4", "ACS-M2-5",
+        "ACS-M4-1", "ACS-M4-2", "ACS-M4-3", "ACS-M4-4", "ACS-M4-5"
+      ],
+      "sequence_rationale": "Virtualization is taught before clusters, because virtual clusters (M3) and the lab on VM clusters rely on it. Cloud and containers come last, as they build on both.",
+      "lab_links": {"PCCSL607": "Expts 12-15 (VM instantiation, VM cluster, hostnames and SSH, file copy) map to Module 2 and 3"},
+      "resources": [
+        {"type": "textbook", "title": "Distributed and Cloud Computing: From Parallel Processing to the Internet of Things", "authors": "Kai Hwang, Geoffrey C. Fox, Jack Dongarra", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Microservices and Containers", "authors": "Parminder Singh Kocher", "url": null, "drive_url": null},
+        {"type": "nptel", "title": "NPTEL noc24_cs118", "url": "https://onlinecourses.nptel.ac.in/noc24_cs118/preview", "drive_url": null},
+        {"type": "nptel", "title": "NPTEL noc24_cs131", "url": "https://onlinecourses.nptel.ac.in/noc24_cs131/preview", "drive_url": null}
+      ]
+    },
+    {
+      "course_code": "PECST632",
+      "title": "Deep Learning",
+      "credits": 3,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "Neural Networks Foundations",
+          "contact_hours": 8,
+          "topics": [
+            {"id": "DL-M1-1", "title": "Multilayer perceptron; back-propagation and its variants"},
+            {"id": "DL-M1-2", "title": "Stochastic gradient descent; curse of dimensionality"},
+            {"id": "DL-M1-3", "title": "Deep feedforward networks"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Representation Learning and Unsupervised Models",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "DL-M2-1", "title": "ML vs deep learning; representation learning; width and depth of networks"},
+            {"id": "DL-M2-2", "title": "Activation functions: ReLU, LReLU, ERELU"},
+            {"id": "DL-M2-3", "title": "Unsupervised training; restricted Boltzmann machines"},
+            {"id": "DL-M2-4", "title": "Autoencoders; deep learning applications"}
+          ]
+        },
+        {
+          "module_no": 3,
+          "title": "CNNs and RNNs",
+          "contact_hours": 10,
+          "topics": [
+            {"id": "DL-M3-1", "title": "CNN overview: motivation, layers, filters, parameter sharing, regularization"},
+            {"id": "DL-M3-2", "title": "Popular CNN architectures: AlexNet, ResNet; applications"},
+            {"id": "DL-M3-3", "title": "Recurrent neural networks; bidirectional RNNs"},
+            {"id": "DL-M3-4", "title": "Encoder-decoder sequence-to-sequence; BPTT for RNN training"},
+            {"id": "DL-M3-5", "title": "Long short-term memory networks"}
+          ]
+        },
+        {
+          "module_no": 4,
+          "title": "Applications and Generative Models",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "DL-M4-1", "title": "Computer vision, speech recognition, NLP: case studies in classification and regression"},
+            {"id": "DL-M4-2", "title": "Regularized autoencoders; stochastic encoders and decoders; contractive encoders"},
+            {"id": "DL-M4-3", "title": "GANs and their variants"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "DL-M1-1", "DL-M1-2", "DL-M1-3",
+        "DL-M2-1", "DL-M2-2", "DL-M2-3", "DL-M2-4",
+        "DL-M3-1", "DL-M3-2", "DL-M3-3", "DL-M3-4", "DL-M3-5",
+        "DL-M4-1", "DL-M4-2", "DL-M4-3"
+      ],
+      "sequence_rationale": "Backprop and optimization come first because every later architecture uses them. Autoencoders (M2) are introduced before the regularized and generative variants (M4). Sequence models come after CNNs, and the application case studies come last.",
+      "resources": [
+        {"type": "textbook", "title": "Deep Learning", "authors": "Ian Goodfellow, Yoshua Bengio, Aaron Courville", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Neural Networks and Deep Learning", "authors": "Michael A. Nielsen", "url": "http://neuralnetworksanddeeplearning.com/", "drive_url": null},
+        {"type": "nptel", "title": "NPTEL 106105215 (weeks 4, 5, 8, 10-12)", "url": "https://nptel.ac.in/courses/106105215", "drive_url": null}
+      ]
+    },
+    {
+      "course_code": "PBCST604",
+      "title": "Fundamentals of Cyber Security",
+      "credits": 4,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "Information Security",
+          "contact_hours": 10,
+          "topics": [
+            {"id": "CS-M1-1", "title": "Threats to information systems; cyber security and security risk analysis"},
+            {"id": "CS-M1-2", "title": "Information gathering: reconnaissance, Recon-ng"},
+            {"id": "CS-M1-3", "title": "Software vulnerabilities: buffer overflow, stack overflow, format string"},
+            {"id": "CS-M1-4", "title": "Vulnerability assessment and penetration testing: Burp Suite, Metasploit"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Web Security",
+          "contact_hours": 12,
+          "topics": [
+            {"id": "CS-M2-1", "title": "Web attacks: SQL injection, XSS, CSRF"},
+            {"id": "CS-M2-2", "title": "DNS security issues, DNS attacks, DNSSEC"},
+            {"id": "CS-M2-3", "title": "OWASP ZAP, WebGoat, DVWA; website mirroring with HTTrack"},
+            {"id": "CS-M2-4", "title": "Email security: email risks, protocols, operating safely with email"}
+          ]
+        },
+        {
+          "module_no": 3,
+          "title": "Network Security",
+          "contact_hours": 12,
+          "topics": [
+            {"id": "CS-M3-1", "title": "Network security terminologies; DoS, DDoS"},
+            {"id": "CS-M3-2", "title": "ARP spoofing and session hijacking"},
+            {"id": "CS-M3-3", "title": "Capturing network traffic: promiscuous mode, flooding, DHCP redirection, ICMP redirection and interception"},
+            {"id": "CS-M3-4", "title": "Port scanning (TCP/UDP); Nmap, SuperScan; Wireshark analysis and filtering"}
+          ]
+        },
+        {
+          "module_no": 4,
+          "title": "System Security",
+          "contact_hours": 10,
+          "topics": [
+            {"id": "CS-M4-1", "title": "Windows security: attacks, installing apps, authentication, access control, patches, Defender Firewall"},
+            {"id": "CS-M4-2", "title": "Linux security: attacks, physical security, configuration control, authentication, patches, SELinux"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "CS-M1-1", "CS-M1-2", "CS-M1-3", "CS-M1-4",
+        "CS-M4-1", "CS-M4-2",
+        "CS-M2-1", "CS-M2-2", "CS-M2-3", "CS-M2-4",
+        "CS-M3-1", "CS-M3-2", "CS-M3-3", "CS-M3-4"
+      ],
+      "sequence_rationale": "Module 4 (OS security) is moved up to follow the threat overview, so students know the host before web and network attacks. Networking (M3) comes last because the Wireshark and port-scanning work needs the most background.",
+      "resources": [
+        {"type": "textbook", "title": "Build Your Own Security Lab", "authors": "Michael Gregg", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Network Security and Cryptography", "authors": "B. Menezes", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Cryptography and Network Security (3/e)", "authors": "Behrouz A. Forouzan", "url": null, "drive_url": null},
+        {"type": "nptel", "title": "NPTEL noc23_cs127", "url": "https://onlinecourses.nptel.ac.in/noc23_cs127/preview", "drive_url": null},
+        {"type": "nptel", "title": "NPTEL noc24_cs85", "url": "https://onlinecourses.nptel.ac.in/noc24_cs85/preview", "drive_url": null},
+        {"type": "swayam", "title": "SWAYAM nou19_cs08", "url": "https://onlinecourses.swayam2.ac.in/nou19_cs08/preview", "drive_url": null}
+      ]
+    },
+    {
+      "course_code": "PCCSL607",
+      "title": "Systems Lab",
+      "credits": 2,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "Compiler Experiments",
+          "contact_hours": null,
+          "topics": [
+            {"id": "SL-E1", "title": "Expt 1: Lexical analyzer in C (ignores spaces, tabs, newlines, comments)"},
+            {"id": "SL-E2", "title": "Expt 2: Lex program counting lines, words, characters"},
+            {"id": "SL-E3", "title": "Expt 3: YACC spec for arithmetic expressions with parentheses"},
+            {"id": "SL-E4", "title": "Expt 4: Calculator using Lex and YACC"},
+            {"id": "SL-E5", "title": "Expt 5: BNF to YACC; generate abstract syntax tree"},
+            {"id": "SL-E6", "title": "Expt 6: First and Follow of a grammar"},
+            {"id": "SL-E7", "title": "Expt 7: Recursive descent parser"},
+            {"id": "SL-E8", "title": "Expt 8: Shift-reduce parser"},
+            {"id": "SL-E9", "title": "Expt 9: Constant propagation"},
+            {"id": "SL-E10", "title": "Expt 10: Intermediate code for simple expressions"},
+            {"id": "SL-E11", "title": "Expt 11: Back end: three-address code to assembly"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Virtualization Experiments",
+          "contact_hours": null,
+          "topics": [
+            {"id": "SL-E12", "title": "Expt 12: Instantiate VMs from image file (open-source hypervisor or cloud)"},
+            {"id": "SL-E13", "title": "Expt 13: Virtual machine cluster setup"},
+            {"id": "SL-E14", "title": "Expt 14: Hostnames for cluster nodes; SSH setup for remote login"},
+            {"id": "SL-E15", "title": "Expt 15: Copy a file between two VMs"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "SL-E2", "SL-E1", "SL-E3", "SL-E4", "SL-E6", "SL-E5", "SL-E7", "SL-E8", "SL-E10", "SL-E11", "SL-E9",
+        "SL-E12", "SL-E13", "SL-E14", "SL-E15"
+      ],
+      "sequence_rationale": "Lex experiments come first, then YACC, FIRST/FOLLOW before the parsers, and the back-end experiments after intermediate code. Constant propagation (expt 9) is placed after code generation because it works on IR. The VM experiments run last as a separate block, in the lab's own order.",
+      "resources": [
+        {"type": "textbook", "title": "Lex and Yacc (2/e, 2013)", "authors": "John R. Levine, Tony Mason, Doug Brown", "url": null, "drive_url": null},
+        {"type": "tool", "title": "VirtualBox", "url": "https://www.virtualbox.org/", "drive_url": null}
+      ]
+    },
+    {
+      "course_code": "OEEET612",
+      "title": "Energy Management",
+      "credits": 3,
+      "modules": [
+        {
+          "module_no": 1,
+          "title": "General Aspects of Energy Management and Audit",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "EM-M1-1", "title": "Energy management: definition, general principles, planning"},
+            {"id": "EM-M1-2", "title": "Energy audit: definition, need, types, methodologies, instruments, report, power quality audit"},
+            {"id": "EM-M1-3", "title": "Energy conservation in buildings: ECBC (basics); Building Management System"}
+          ]
+        },
+        {
+          "module_no": 2,
+          "title": "Energy Efficiency in Electrical Utilities",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "EM-M2-1", "title": "T&D systems; cascade efficiency"},
+            {"id": "EM-M2-2", "title": "Lighting: efficient sources, life and efficacy comparison, conservation"},
+            {"id": "EM-M2-3", "title": "Motors: energy-efficient designs, improvement techniques, load matching"},
+            {"id": "EM-M2-4", "title": "Demand side management: introduction, benefits, techniques"},
+            {"id": "EM-M2-5", "title": "Power factor improvement (numericals); ancillary services"}
+          ]
+        },
+        {
+          "module_no": 3,
+          "title": "Energy Management in Utilities",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "EM-M3-1", "title": "Boilers: working principle, blow-down, conservation opportunities"},
+            {"id": "EM-M3-2", "title": "Steam: properties, distribution losses, steam trapping, savings"},
+            {"id": "EM-M3-3", "title": "Furnaces: fuel economy measures and conservation"},
+            {"id": "EM-M3-4", "title": "HVAC: refrigeration and air-conditioning performance and savings"},
+            {"id": "EM-M3-5", "title": "Waste heat recovery; cogeneration types, schemes, combined cycle"}
+          ]
+        },
+        {
+          "module_no": 4,
+          "title": "Energy Economics",
+          "contact_hours": 9,
+          "topics": [
+            {"id": "EM-M4-1", "title": "Economic analysis: cash flow, time value of money"},
+            {"id": "EM-M4-2", "title": "Evaluating proposals: payback, ARR, IRR, present value, life-cycle costing"},
+            {"id": "EM-M4-3", "title": "Computer-aided energy management systems (EMS)"}
+          ]
+        }
+      ],
+      "suggested_teaching_sequence": [
+        "EM-M1-1", "EM-M1-2", "EM-M1-3",
+        "EM-M2-1", "EM-M2-2", "EM-M2-3", "EM-M2-4", "EM-M2-5",
+        "EM-M3-1", "EM-M3-2", "EM-M3-3", "EM-M3-4", "EM-M3-5",
+        "EM-M4-1", "EM-M4-2", "EM-M4-3"
+      ],
+      "sequence_rationale": "The syllabus order works well. The economics module (M4) comes last because the payback and IRR calculations are used on the utility measures from M2 and M3.",
+      "resources": [
+        {"type": "textbook", "title": "Publications of Bureau of Energy Efficiency (BEE)", "authors": "BEE", "url": "https://beeindia.gov.in/", "drive_url": null},
+        {"type": "textbook", "title": "Energy Management and Conservation Handbook", "authors": "D. Yogi Goswami, Frank Kreith", "url": null, "drive_url": null},
+        {"type": "textbook", "title": "Industrial Energy Conservation", "authors": "Charles M. Gottschalk", "url": null, "drive_url": null}
+      ]
+    }
+  ]
+}

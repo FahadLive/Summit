@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum AttendanceStatus { present, absent, off, dutyLeave }
 
@@ -196,5 +196,255 @@ class DutyLeave {
         : AttendanceStatus.values.firstWhere(
             (e) => e.name == j['resolvedStatus'],
           ),
+  );
+}
+
+// Syllabus tracking models. These are stored alongside the existing attendance
+// state so older installations can load them with empty defaults.
+enum TopicProgress { notStarted, inProgress, completed }
+
+extension TopicProgressX on TopicProgress {
+  String get label => switch (this) {
+    TopicProgress.notStarted => 'Not started',
+    TopicProgress.inProgress => 'In progress',
+    TopicProgress.completed => 'Completed',
+  };
+}
+
+@immutable
+class SyllabusResource {
+  const SyllabusResource({
+    required this.title,
+    required this.url,
+    this.type = 'other',
+  });
+  final String title;
+  final String url;
+  final String type;
+  Map<String, dynamic> toJson() => {'title': title, 'url': url, 'type': type};
+  factory SyllabusResource.fromJson(Map<String, dynamic> json) =>
+      SyllabusResource(
+        title: (json['title'] ?? '').toString(),
+        url: (json['url'] ?? json['drive_url'] ?? '').toString(),
+        type: (json['type'] ?? 'other').toString(),
+      );
+}
+
+@immutable
+class SyllabusTopic {
+  const SyllabusTopic({
+    required this.id,
+    required this.title,
+    this.progress = TopicProgress.notStarted,
+    this.resources = const [],
+  });
+  final String id;
+  final String title;
+  final TopicProgress progress;
+  final List<SyllabusResource> resources;
+  SyllabusTopic copyWith({
+    String? title,
+    TopicProgress? progress,
+    List<SyllabusResource>? resources,
+  }) => SyllabusTopic(
+    id: id,
+    title: title ?? this.title,
+    progress: progress ?? this.progress,
+    resources: resources ?? this.resources,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'progress': progress.name,
+    'resources': resources.map((e) => e.toJson()).toList(),
+  };
+  factory SyllabusTopic.fromJson(Map<String, dynamic> json) => SyllabusTopic(
+    id: (json['id'] ?? '').toString(),
+    title: (json['title'] ?? '').toString(),
+    progress: TopicProgress.values.firstWhere(
+      (e) => e.name == json['progress'],
+      orElse: () => TopicProgress.notStarted,
+    ),
+    resources: (json['resources'] as List? ?? const [])
+        .map((e) => SyllabusResource.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
+}
+
+@immutable
+class SyllabusModule {
+  const SyllabusModule({
+    required this.id,
+    required this.moduleNo,
+    required this.title,
+    this.contactHours,
+    this.topics = const [],
+  });
+  final String id;
+  final int moduleNo;
+  final String title;
+  final num? contactHours;
+  final List<SyllabusTopic> topics;
+  SyllabusModule copyWith({String? title, List<SyllabusTopic>? topics}) =>
+      SyllabusModule(
+        id: id,
+        moduleNo: moduleNo,
+        title: title ?? this.title,
+        contactHours: contactHours,
+        topics: topics ?? this.topics,
+      );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'moduleNo': moduleNo,
+    'title': title,
+    'contactHours': contactHours,
+    'topics': topics.map((e) => e.toJson()).toList(),
+  };
+  factory SyllabusModule.fromJson(Map<String, dynamic> json) => SyllabusModule(
+    id: (json['id'] ?? '').toString(),
+    moduleNo: (json['moduleNo'] as num?)?.toInt() ?? 0,
+    title: (json['title'] ?? '').toString(),
+    contactHours: json['contactHours'] as num?,
+    topics: (json['topics'] as List? ?? const [])
+        .map((e) => SyllabusTopic.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
+}
+
+@immutable
+class SyllabusCourse {
+  const SyllabusCourse({
+    required this.courseCode,
+    required this.title,
+    this.credits,
+    this.subjectId,
+    this.modules = const [],
+    this.teachingSequence = const [],
+    this.sequenceRationale = '',
+    this.labLinks = const {},
+    this.resources = const [],
+  });
+  final String courseCode;
+  final String title;
+  final num? credits;
+  final String? subjectId;
+  final List<SyllabusModule> modules;
+  final List<String> teachingSequence;
+  final String sequenceRationale;
+  final Map<String, String> labLinks;
+  final List<SyllabusResource> resources;
+  SyllabusCourse copyWith({
+    String? title,
+    String? subjectId,
+    bool clearSubject = false,
+    List<SyllabusModule>? modules,
+    List<String>? teachingSequence,
+    String? sequenceRationale,
+    List<SyllabusResource>? resources,
+  }) => SyllabusCourse(
+    courseCode: courseCode,
+    title: title ?? this.title,
+    credits: credits,
+    subjectId: clearSubject ? null : subjectId ?? this.subjectId,
+    modules: modules ?? this.modules,
+    teachingSequence: teachingSequence ?? this.teachingSequence,
+    sequenceRationale: sequenceRationale ?? this.sequenceRationale,
+    labLinks: labLinks,
+    resources: resources ?? this.resources,
+  );
+  List<SyllabusTopic> get topics => modules.expand((m) => m.topics).toList();
+  SyllabusTopic? topicById(String id) {
+    for (final module in modules) {
+      for (final topic in module.topics) {
+        if (topic.id == id) return topic;
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'courseCode': courseCode,
+    'title': title,
+    'credits': credits,
+    'subjectId': subjectId,
+    'modules': modules.map((e) => e.toJson()).toList(),
+    'teachingSequence': teachingSequence,
+    'sequenceRationale': sequenceRationale,
+    'labLinks': labLinks,
+    'resources': resources.map((e) => e.toJson()).toList(),
+  };
+  factory SyllabusCourse.fromJson(Map<String, dynamic> json) => SyllabusCourse(
+    courseCode: (json['courseCode'] ?? '').toString(),
+    title: (json['title'] ?? '').toString(),
+    credits: json['credits'] as num?,
+    subjectId: json['subjectId']?.toString(),
+    modules: (json['modules'] as List? ?? const [])
+        .map((e) => SyllabusModule.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+    teachingSequence: List<String>.from(json['teachingSequence'] ?? const []),
+    sequenceRationale: (json['sequenceRationale'] ?? '').toString(),
+    labLinks: Map<String, String>.from(json['labLinks'] ?? const {}),
+    resources: (json['resources'] as List? ?? const [])
+        .map((e) => SyllabusResource.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
+}
+
+@immutable
+class ClassCoverage {
+  const ClassCoverage({
+    required this.id,
+    required this.date,
+    required this.courseCode,
+    required this.subjectId,
+    this.slotId,
+    this.topicIds = const [],
+    this.topicTitles = const {},
+    this.notes = '',
+    this.resources = const [],
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  final String id;
+  final String date;
+  final String courseCode;
+  final String subjectId;
+  final String? slotId;
+  final List<String> topicIds;
+  // Snapshot titles keep historical logs readable after syllabus edits.
+  final Map<String, String> topicTitles;
+  final String notes;
+  final List<SyllabusResource> resources;
+  final String createdAt;
+  final String updatedAt;
+  String get storageKey =>
+      slotId == null ? '$date|$subjectId' : '$date|$slotId';
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'date': date,
+    'courseCode': courseCode,
+    'subjectId': subjectId,
+    'slotId': slotId,
+    'topicIds': topicIds,
+    'topicTitles': topicTitles,
+    'notes': notes,
+    'resources': resources.map((e) => e.toJson()).toList(),
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+  };
+  factory ClassCoverage.fromJson(Map<String, dynamic> json) => ClassCoverage(
+    id: (json['id'] ?? '').toString(),
+    date: (json['date'] ?? '').toString(),
+    courseCode: (json['courseCode'] ?? '').toString(),
+    subjectId: (json['subjectId'] ?? '').toString(),
+    slotId: json['slotId']?.toString(),
+    topicIds: List<String>.from(json['topicIds'] ?? const []),
+    topicTitles: Map<String, String>.from(json['topicTitles'] ?? const {}),
+    notes: (json['notes'] ?? '').toString(),
+    resources: (json['resources'] as List? ?? const [])
+        .map((e) => SyllabusResource.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+    createdAt: (json['createdAt'] ?? '').toString(),
+    updatedAt: (json['updatedAt'] ?? '').toString(),
   );
 }
