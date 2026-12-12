@@ -4,13 +4,13 @@ import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/day_schedule_editor.dart';
 import '../widgets/syllabus_coverage.dart';
 import '../widgets/status_segmented_control.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.app, required this.openTimetable});
+  const HomeScreen({super.key, required this.app});
   final AppController app;
-  final VoidCallback openTimetable;
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +30,20 @@ class HomeScreen extends StatelessWidget {
         ),
         _overallCard(percent, hasRecords, onTrack),
         const SizedBox(height: 24),
-        SectionTitle("Today's timetable", action: 'Edit', onTap: openTimetable),
+        SectionTitle(
+          "Today's timetable",
+          trailing: app.hasDayOverride(today)
+              ? const StatusChip(
+                  label: 'Customized',
+                  color: AppColors.duty,
+                  foreground: AppColors.dutyText,
+                )
+              : null,
+          action: 'Edit',
+          onTap: () => showDayScheduleEditor(context, app: app, date: today),
+        ),
         if (slots.isEmpty)
-          _emptyDay()
+          _emptyDay(context, today)
         else
           ...slots.map((slot) => _slotCard(context, today, slot)),
         const SizedBox(height: 16),
@@ -117,7 +128,7 @@ class HomeScreen extends StatelessWidget {
 
   // Today's classes -----------------------------------------------------------
 
-  Widget _emptyDay() => SurfaceCard(
+  Widget _emptyDay(BuildContext context, DateTime date) => SurfaceCard(
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
@@ -136,9 +147,19 @@ class HomeScreen extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'This day is configured as a leave day.',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          Text(
+            app.hasDayOverride(date)
+                ? 'No classes on this day.'
+                : 'This day is configured as a leave day.',
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+            onPressed: () =>
+                showDayScheduleEditor(context, app: app, date: date),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add classes'),
           ),
         ],
       ),
@@ -150,9 +171,6 @@ class HomeScreen extends StatelessWidget {
     final subject = app.subjectNameAt(today, slot.subjectId);
     final status = entry == null ? null : app.effectiveStatus(entry);
     final duty = _dutyTagFor(today, slot);
-    final caption = entry == null
-        ? 'Not marked yet'
-        : (status?.label ?? 'Pending duty resolution');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

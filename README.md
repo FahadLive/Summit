@@ -27,6 +27,7 @@ lib/
   data/local_store.dart        # SharedPreferences persistence and initial timetable
   state/app_controller.dart    # App state, calculations and persistence operations
   widgets/common.dart          # Shared UI components
+  widgets/day_schedule_editor.dart # Single-date override editor and lecture row
   services/notification_service.dart # Scheduled local reminders
   screens/
     home_screen.dart
@@ -34,6 +35,8 @@ lib/
     calendar_screen.dart
     manage_screen.dart
   main.dart
+test/
+  day_override_test.dart       # Override resolution, propagation and pruning
 ```
 
 ## Behaviour
@@ -41,6 +44,9 @@ lib/
 - Subjects are saved independently. Unused subjects can be deleted; subjects still referenced by attendance or duty-leave records are protected. If a subject is still scheduled, archive it or remove it from the current timetable first. Past timetable versions retain subject-name snapshots.
 - The weekly timetable is day-specific and repeats weekly.
 - Saving a timetable creates a new version effective from today. The effective date is automatic, not a user-facing setting. Historical dates resolve to the latest version effective on that date; dates before the first saved timetable have no classes.
+- Any single date can be overridden without touching the weekly pattern: **Home → Edit** for today, or **Calendar → Edit day** for the selected date. An override stores that date's full lecture list, so extra classes, substitutes and cancelled periods are all edits to that one day. Saving an empty list makes it a leave day.
+- Weekly timetable edits keep propagating to every future date. Dates with an override are left untouched and are marked as customized on Home, in Calendar and in the Timetable tab.
+- Saving a day whose lectures match the weekly pattern, or using **Revert to weekly**, returns that date to the shared schedule. Editing a day, reverting it, or changing the weekly pattern warns before removing attendance, duty-leave or syllabus records that no longer match.
 - Saturday and Sunday start with no lectures; add weekend classes when needed.
 - Attendance is stored against date + slot ID + subject ID, so later timetable edits do not rename historical attendance.
 - Duty leave is the fourth attendance status alongside Present, Absent and Off. A duty leave stays pending until resolved as Present or Absent. Resolution applies to all duty leaves on that date by default; a subject-level override is available. Each record also stores its tag and whether it was entered in the official system.

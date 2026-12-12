@@ -4,6 +4,7 @@ import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/day_schedule_editor.dart';
 import '../widgets/status_segmented_control.dart';
 import '../widgets/syllabus_coverage.dart';
 
@@ -17,16 +18,6 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime selected = dateOnly(DateTime.now());
-
-  static const _weekdayLetters = [
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-    'Sat',
-    'Sun',
-  ];
 
   AppController get app => widget.app;
 
@@ -141,6 +132,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final mark = app.dayMark(date);
     final isSelected = dateKey(date) == dateKey(selected);
     final isToday = dateKey(date) == dateKey(dateOnly(DateTime.now()));
+    final customized = app.hasDayOverride(date);
 
     final fill = isSelected ? AppColors.primary : _markFill(mark);
     final textColor = isSelected ? Colors.white : _markText(mark);
@@ -154,22 +146,38 @@ class _CalendarScreenState extends State<CalendarScreen> {
           borderRadius: BorderRadius.circular(12),
           onTap: () => setState(() => selected = date),
           child: Container(
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               border: isToday && !isSelected
                   ? Border.all(color: AppColors.primary, width: 1.5)
                   : null,
             ),
-            child: Text(
-              '${date.day}',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: isSelected || isToday
-                    ? FontWeight.w800
-                    : FontWeight.w600,
-                color: textColor,
-              ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  '${date.day}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isSelected || isToday
+                        ? FontWeight.w800
+                        : FontWeight.w600,
+                    color: textColor,
+                  ),
+                ),
+                if (customized)
+                  Positioned(
+                    bottom: 4,
+                    child: Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isSelected ? Colors.white : AppColors.dutyText,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -208,48 +216,75 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Widget _selectedDayHeader(int lectureCount, int markedCount) {
     final isToday = dateKey(selected) == dateKey(dateOnly(DateTime.now()));
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isToday ? 'Today' : weekdayName(selected.weekday),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
-                ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isToday ? 'Today' : weekdayName(selected.weekday),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  Text(
+                    shortDate(selected),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                shortDate(selected),
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.text,
-                ),
+            ),
+            if (lectureCount > 0)
+              _pill(
+                '$markedCount / $lectureCount marked',
+                background: AppColors.primarySoft,
+                foreground: AppColors.primary,
               ),
-            ],
-          ),
+            if (!isToday)
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+                onPressed: () => setState(() {
+                  final now = dateOnly(DateTime.now());
+                  selected = now;
+                  month = DateTime(now.year, now.month);
+                }),
+                child: const Text('Today'),
+              ),
+          ],
         ),
-        if (lectureCount > 0)
-          _pill(
-            '$markedCount / $lectureCount marked',
-            background: AppColors.primarySoft,
-            foreground: AppColors.primary,
-          ),
-        if (!isToday)
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-            onPressed: () => setState(() {
-              final now = dateOnly(DateTime.now());
-              selected = now;
-              month = DateTime(now.year, now.month);
-            }),
-            child: const Text('Today'),
-          ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            if (app.hasDayOverride(selected))
+              const StatusChip(
+                label: 'Customized',
+                color: AppColors.duty,
+                foreground: AppColors.dutyText,
+              ),
+            const Spacer(),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () =>
+                  showDayScheduleEditor(context, app: app, date: selected),
+              icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+              label: const Text('Edit day'),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -273,9 +308,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Nothing to mark on this day.',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          Text(
+            app.hasDayOverride(selected)
+                ? 'No classes are scheduled for this day.'
+                : 'Nothing to mark on this day.',
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+            onPressed: () =>
+                showDayScheduleEditor(context, app: app, date: selected),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add classes for this day'),
           ),
         ],
       ),
@@ -286,9 +331,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final record = app.entryFor(selected, slot.id);
     final status = record == null ? null : app.effectiveStatus(record);
     final duty = _dutyTagFor(slot);
-    final caption = record == null
-        ? 'Not marked yet'
-        : (status?.label ?? 'Pending duty resolution');
     final compensated = record != null && app.isCompensated(record.id);
 
     return Padding(

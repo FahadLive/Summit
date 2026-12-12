@@ -31,10 +31,17 @@ class PageTitle extends StatelessWidget {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {super.key, this.action, this.onTap});
+  const SectionTitle(
+    this.title, {
+    super.key,
+    this.action,
+    this.onTap,
+    this.trailing,
+  });
   final String title;
   final String? action;
   final VoidCallback? onTap;
+  final Widget? trailing;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10, top: 6),
@@ -50,6 +57,7 @@ class SectionTitle extends StatelessWidget {
             ),
           ),
         ),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
       ],
     ),

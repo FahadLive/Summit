@@ -114,10 +114,7 @@ class _MainShellState extends State<_MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomeScreen(
-        app: widget.app,
-        openTimetable: () => setState(() => selected = 1),
-      ),
+      HomeScreen(app: widget.app),
       TimetableScreen(app: widget.app),
       CalendarScreen(app: widget.app),
       ManageScreen(app: widget.app, notifications: widget.notifications),

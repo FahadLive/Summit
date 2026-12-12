@@ -4,6 +4,7 @@ import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/day_schedule_editor.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key, required this.app});
@@ -47,30 +48,131 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final slots = <int, List<LectureSlot>>{
       for (var d = 1; d <= 7; d++) d: List.of(drafts[d] ?? const []),
     };
+    final impact = app.weeklyScheduleImpact(slots);
+    if (!impact.isEmpty) {
+      final confirmed = await _confirmTemplateRemoval(impact);
+      if (!mounted || confirmed != true) return;
+    }
     effectiveFrom = dateOnly(DateTime.now());
     await app.saveWeeklySchedule(slots, effectiveFrom);
-    if (mounted)
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Weekly timetable saved. Earlier dates are unchanged.',
-            ),
-            behavior: SnackBarBehavior.floating,
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Weekly timetable saved. Future days update; customized days stay unchanged.',
           ),
-        );
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<bool?> _confirmTemplateRemoval(DayScheduleImpact impact) {
+    final parts = <String>[
+      if (impact.attendance > 0)
+        '${impact.attendance} attendance record${impact.attendance == 1 ? '' : 's'}',
+      if (impact.dutyLeaves > 0)
+        '${impact.dutyLeaves} duty leave${impact.dutyLeaves == 1 ? '' : 's'}',
+      if (impact.coverages > 0)
+        '${impact.coverages} syllabus log${impact.coverages == 1 ? '' : 's'}',
+    ];
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update future days?'),
+        content: Text(
+          'Changing the weekly timetable will remove ${parts.join(', ')} '
+          'from marked days that no longer match the new schedule. '
+          'Days with a customized schedule are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.absentText,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Update and remove'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showCustomizedDays() async {
+    final dates = app.dayOverrides.keys.toList()..sort();
+    if (dates.isEmpty) return;
+    final picked = await showModalBottomSheet<DateTime>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppColors.background,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            children: [
+              const Text(
+                'Customized days',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'These days keep their own schedule.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              for (final key in dates)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.event_note_outlined,
+                    color: AppColors.dutyText,
+                  ),
+                  title: Text(_prettyDate(key)),
+                  subtitle: Text(
+                    _lectureCountLabel(app.dayOverrides[key]!.length),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(ctx).pop(DateTime.parse(key)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    await showDayScheduleEditor(context, app: app, date: picked);
+  }
+
+  String _prettyDate(String key) {
+    final date = DateTime.parse(key);
+    return '${weekdayName(date.weekday)}, ${defaultDateString(date)}';
+  }
+
+  String _lectureCountLabel(int count) {
+    if (count == 0) return 'No classes';
+    return '$count lecture${count == 1 ? '' : 's'}';
   }
 
   @override
   Widget build(BuildContext context) {
     final activeSubjects = app.subjects.where((s) => !s.archived).toList();
+    final subjects = subjectOptionsFor(app, draft);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       children: [
         const PageTitle(
           'Timetable',
-          subtitle: 'A repeating weekly schedule with dated changes',
+          subtitle:
+              'The repeating weekly pattern. Changes apply from today onward.',
         ),
         const SizedBox(height: 16),
         SizedBox(
@@ -102,6 +204,37 @@ class _TimetableScreenState extends State<TimetableScreen> {
             },
           ),
         ),
+        if (app.dayOverrides.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SurfaceCard(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.event_note_outlined,
+                  size: 18,
+                  color: AppColors.dutyText,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    app.dayOverrides.length == 1
+                        ? '1 customized day. Changes here won\'t affect it.'
+                        : '${app.dayOverrides.length} customized days. Changes here won\'t affect them.',
+                    style: const TextStyle(fontSize: 12, color: AppColors.text),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _showCustomizedDays,
+                  child: const Text('Review'),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.only(top: 16, bottom: 4),
@@ -197,158 +330,31 @@ class _TimetableScreenState extends State<TimetableScreen> {
             ),
           )
         else
-          ...draft.asMap().entries.map((entry) {
-            final index = entry.key;
-            final slot = entry.value;
-            return Padding(
+          ...draft.asMap().entries.map(
+            (entry) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: SurfaceCard(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          child: Text(
-                            'Lecture ${index + 1}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text,
-                            ),
-                          ),
+              child: LectureSlotEditor(
+                slot: entry.value,
+                index: entry.key,
+                subjects: subjects,
+                onChanged: (updated) =>
+                    setState(() => draft[entry.key] = updated),
+                onRemove: () {
+                  setState(() => draft.removeAt(entry.key));
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Lecture removed from draft. Save timetable to apply.',
                         ),
-                        const Spacer(),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Remove lecture',
-                          onPressed: () {
-                            setState(() => draft.removeAt(index));
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Lecture removed from draft. Save timetable to apply.',
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                          },
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            size: 20,
-                            color: AppColors.absentText,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      value: activeSubjects.any((s) => s.id == slot.subjectId)
-                          ? slot.subjectId
-                          : null,
-                      isExpanded: true,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down,
-                        color: AppColors.muted,
+                        behavior: SnackBarBehavior.floating,
                       ),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: AppColors.text,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Subject',
-                        labelStyle: const TextStyle(color: AppColors.muted),
-                        filled: true,
-                        fillColor: AppColors.background,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 14,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: AppColors.primary,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                      items: activeSubjects
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
-                              child: Text(
-                                s.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null)
-                          setState(
-                            () => draft[index] = LectureSlot(
-                              id: slot.id,
-                              subjectId: value,
-                              startMinute: slot.startMinute,
-                              endMinute: slot.endMinute,
-                            ),
-                          );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _timeField(
-                            'Starts',
-                            slot.startMinute,
-                            (v) => setState(
-                              () => draft[index] = LectureSlot(
-                                id: slot.id,
-                                subjectId: slot.subjectId,
-                                startMinute: v,
-                                endMinute: slot.endMinute,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _timeField(
-                            'Ends',
-                            slot.endMinute,
-                            (v) => setState(
-                              () => draft[index] = LectureSlot(
-                                id: slot.id,
-                                subjectId: slot.subjectId,
-                                startMinute: slot.startMinute,
-                                endMinute: v,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                    );
+                },
               ),
-            );
-          }),
+            ),
+          ),
         const SizedBox(height: 12),
         FilledButton.icon(
           style: FilledButton.styleFrom(
@@ -364,56 +370,6 @@ class _TimetableScreenState extends State<TimetableScreen> {
           label: const Text('Save this weekly schedule'),
         ),
       ],
-    );
-  }
-
-  Widget _timeField(String label, int minutes, ValueChanged<int> onPicked) {
-    return Material(
-      color: AppColors.primarySoft,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final t = await showTimePicker(
-            context: context,
-            initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
-          );
-          if (t != null) onPicked(t.hour * 60 + t.minute);
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              const Icon(Icons.access_time, size: 18, color: AppColors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    Text(
-                      timeLabel(minutes),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

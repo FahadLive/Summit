@@ -15,6 +15,9 @@ class AppController extends ChangeNotifier {
   double goal = AppConfig.defaultGoal;
   List<Subject> subjects = [];
   List<TimetableVersion> timetableVersions = [];
+  // Dates with a hand-edited schedule. A key present with an empty list means
+  // "no classes that day"; a missing key means "follow the weekly timetable".
+  Map<String, List<LectureSlot>> dayOverrides = {};
   Map<String, AttendanceEntry> attendance = {};
   List<DutyLeave> dutyLeaves = [];
   List<String> dutyTags = List<String>.from(AppConfig.defaultTags);
@@ -51,6 +54,16 @@ class AppController extends ChangeNotifier {
       timetableVersions = (data['versions'] as List? ?? [])
           .map((e) => TimetableVersion.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+      final overrides = data['dayOverrides'];
+      if (overrides is Map) {
+        dayOverrides = {
+          for (final entry in overrides.entries)
+            entry.key.toString(): [
+              for (final raw in (entry.value as List? ?? const []))
+                LectureSlot.fromJson(Map<String, dynamic>.from(raw as Map)),
+            ],
+        };
+      }
       attendance = {
         for (final e in (data['attendance'] as List? ?? []).map(
           (e) => AttendanceEntry.fromJson(Map<String, dynamic>.from(e)),
@@ -101,6 +114,10 @@ class AppController extends ChangeNotifier {
     'goal': goal,
     'subjects': subjects.map((e) => e.toJson()).toList(),
     'versions': timetableVersions.map((e) => e.toJson()).toList(),
+    'dayOverrides': {
+      for (final entry in dayOverrides.entries)
+        entry.key: entry.value.map((e) => e.toJson()).toList(),
+    },
     'attendance': attendance.values.map((e) => e.toJson()).toList(),
     'dutyLeaves': dutyLeaves.map((e) => e.toJson()).toList(),
     'dutyTags': dutyTags,
@@ -140,6 +157,13 @@ class AppController extends ChangeNotifier {
   }
 
   List<LectureSlot> slotsFor(DateTime date) {
+    final override = dayOverrides[dateKey(date)];
+    if (override != null) return List.unmodifiable(override);
+    return templateSlotsFor(date);
+  }
+
+  /// The weekly schedule for [date], ignoring any single-day override.
+  List<LectureSlot> templateSlotsFor(DateTime date) {
     final key = dateKey(date);
     final hasVersion = timetableVersions.any(
       (v) => v.effectiveFrom.compareTo(key) <= 0,
@@ -148,6 +172,33 @@ class AppController extends ChangeNotifier {
     return List.unmodifiable(
       versionFor(date).weeklySlots['${date.weekday}'] ?? const [],
     );
+  }
+
+  bool hasDayOverride(DateTime date) => dayOverrides.containsKey(dateKey(date));
+
+  int _compareSlots(LectureSlot a, LectureSlot b) {
+    final byStart = a.startMinute.compareTo(b.startMinute);
+    if (byStart != 0) return byStart;
+    final byEnd = a.endMinute.compareTo(b.endMinute);
+    if (byEnd != 0) return byEnd;
+    return a.subjectId.compareTo(b.subjectId);
+  }
+
+  /// Content equality only: slot IDs are deliberately ignored so a lecture
+  /// that was removed and re-added still matches its weekly counterpart and
+  /// keeps its attendance link.
+  bool _sameSchedule(List<LectureSlot> a, List<LectureSlot> b) {
+    if (a.length != b.length) return false;
+    final left = [...a]..sort(_compareSlots);
+    final right = [...b]..sort(_compareSlots);
+    for (var i = 0; i < left.length; i++) {
+      if (left[i].subjectId != right[i].subjectId ||
+          left[i].startMinute != right[i].startMinute ||
+          left[i].endMinute != right[i].endMinute) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Subject? subjectById(String id) {
@@ -209,10 +260,14 @@ class AppController extends ChangeNotifier {
     final usedInSyllabus =
         syllabusCourses.any((course) => course.subjectId == id) ||
         classCoverages.any((coverage) => coverage.subjectId == id);
+    final usedInOverrides = dayOverrides.values
+        .expand((slots) => slots)
+        .any((slot) => slot.subjectId == id);
     return !usedInTimetable &&
         !usedInAttendance &&
         !usedInDutyLeave &&
-        !usedInSyllabus;
+        !usedInSyllabus &&
+        !usedInOverrides;
   }
 
   Future<bool> deleteSubject(String id) async {
@@ -259,8 +314,173 @@ class AppController extends ChangeNotifier {
     timetableVersions.sort(
       (a, b) => a.effectiveFrom.compareTo(b.effectiveFrom),
     );
+    _pruneTemplateRecords(slots);
     await _persist();
     notifyListeners();
+  }
+
+  // Single-day overrides -----------------------------------------------------
+
+  /// What would be removed if [draft] became this day's schedule.
+  DayScheduleImpact dayScheduleImpact(DateTime date, List<LectureSlot> draft) =>
+      _impactFor(date, _resultingSlots(date, draft));
+
+  List<LectureSlot> _resultingSlots(DateTime date, List<LectureSlot> draft) {
+    final ordered = [...draft]..sort(_compareSlots);
+    final template = templateSlotsFor(date);
+    return _sameSchedule(ordered, template) ? template : ordered;
+  }
+
+  /// Stores a hand-edited schedule for one date and removes records that no
+  /// longer match it. Returns true when an override was stored, false when the
+  /// draft matched the weekly template and the day was returned to normal.
+  Future<bool> saveDayOverride(DateTime date, List<LectureSlot> draft) async {
+    final key = dateKey(date);
+    final ordered = [...draft]..sort(_compareSlots);
+    final template = templateSlotsFor(date);
+    final matchesTemplate = _sameSchedule(ordered, template);
+    if (matchesTemplate) {
+      dayOverrides.remove(key);
+    } else {
+      dayOverrides[key] = List<LectureSlot>.unmodifiable(ordered);
+    }
+    _pruneDayRecords(key, matchesTemplate ? template : ordered);
+    await _persist();
+    notifyListeners();
+    return !matchesTemplate;
+  }
+
+  Future<void> resetDayOverride(DateTime date) async {
+    final key = dateKey(date);
+    if (!dayOverrides.containsKey(key)) return;
+    dayOverrides.remove(key);
+    _pruneDayRecords(key, templateSlotsFor(date));
+    await _persist();
+    notifyListeners();
+  }
+
+  DayScheduleImpact _impactFor(DateTime date, List<LectureSlot> resulting) {
+    final key = dateKey(date);
+    final byId = {for (final slot in resulting) slot.id: slot};
+    var attendanceCount = 0;
+    for (final entry in attendance.values) {
+      if (entry.date != key) continue;
+      final slot = byId[entry.slotId];
+      if (slot == null || slot.subjectId != entry.subjectId) attendanceCount++;
+    }
+    var dutyCount = 0;
+    for (final leave in dutyLeaves) {
+      if (leave.date != key || leave.slotId == null) continue;
+      final slot = byId[leave.slotId!];
+      if (slot == null || slot.subjectId != leave.subjectId) dutyCount++;
+    }
+    var coverageCount = 0;
+    for (final coverage in classCoverages) {
+      if (coverage.date != key || coverage.slotId == null) continue;
+      final slot = byId[coverage.slotId!];
+      if (slot == null || slot.subjectId != coverage.subjectId) coverageCount++;
+    }
+    return DayScheduleImpact(
+      attendance: attendanceCount,
+      dutyLeaves: dutyCount,
+      coverages: coverageCount,
+    );
+  }
+
+  void _pruneDayRecords(String key, List<LectureSlot> resulting) {
+    final byId = {for (final slot in resulting) slot.id: slot};
+    final staleAttendance = <String>{};
+    attendance.removeWhere((id, entry) {
+      if (entry.date != key) return false;
+      final slot = byId[entry.slotId];
+      final stale = slot == null || slot.subjectId != entry.subjectId;
+      if (stale) staleAttendance.add(id);
+      return stale;
+    });
+    dutyLeaves = dutyLeaves.where((leave) {
+      if (leave.date != key || leave.slotId == null) return true;
+      final slot = byId[leave.slotId!];
+      return slot != null && slot.subjectId == leave.subjectId;
+    }).toList();
+    if (staleAttendance.isNotEmpty) {
+      dutyLeaves = dutyLeaves
+          .map(
+            (leave) => staleAttendance.contains(leave.compensatedAttendanceId)
+                ? leave.copyWith(clearCompensation: true)
+                : leave,
+          )
+          .toList();
+    }
+    classCoverages = classCoverages.where((coverage) {
+      if (coverage.date != key || coverage.slotId == null) return true;
+      final slot = byId[coverage.slotId!];
+      return slot != null && slot.subjectId == coverage.subjectId;
+    }).toList();
+  }
+
+  /// What would be removed from marked days if the weekly template changed.
+  DayScheduleImpact weeklyScheduleImpact(Map<int, List<LectureSlot>> slots) {
+    final from = dateKey(dateOnly(DateTime.now()));
+    final isStale = _staleTemplateChecker(from, slots);
+    return DayScheduleImpact(
+      attendance: attendance.values
+          .where((e) => isStale(e.date, e.slotId, e.subjectId))
+          .length,
+      dutyLeaves: dutyLeaves
+          .where(
+            (d) => d.slotId != null && isStale(d.date, d.slotId!, d.subjectId),
+          )
+          .length,
+      coverages: classCoverages
+          .where(
+            (c) => c.slotId != null && isStale(c.date, c.slotId!, c.subjectId),
+          )
+          .length,
+    );
+  }
+
+  void _pruneTemplateRecords(Map<int, List<LectureSlot>> slots) {
+    final from = dateKey(dateOnly(DateTime.now()));
+    final isStale = _staleTemplateChecker(from, slots);
+    final staleAttendance = <String>{};
+    attendance.removeWhere((id, entry) {
+      final stale = isStale(entry.date, entry.slotId, entry.subjectId);
+      if (stale) staleAttendance.add(id);
+      return stale;
+    });
+    dutyLeaves = dutyLeaves.where((leave) {
+      if (leave.slotId == null) return true;
+      return !isStale(leave.date, leave.slotId!, leave.subjectId);
+    }).toList();
+    if (staleAttendance.isNotEmpty) {
+      dutyLeaves = dutyLeaves
+          .map(
+            (leave) => staleAttendance.contains(leave.compensatedAttendanceId)
+                ? leave.copyWith(clearCompensation: true)
+                : leave,
+          )
+          .toList();
+    }
+    classCoverages = classCoverages.where((coverage) {
+      if (coverage.slotId == null) return true;
+      return !isStale(coverage.date, coverage.slotId!, coverage.subjectId);
+    }).toList();
+  }
+
+  bool Function(String, String, String) _staleTemplateChecker(
+    String from,
+    Map<int, List<LectureSlot>> slots,
+  ) {
+    final byWeekday = {
+      for (var day = 1; day <= 7; day++)
+        day: {for (final slot in slots[day] ?? const []) slot.id: slot},
+    };
+    return (date, slotId, subjectId) {
+      if (date.compareTo(from) < 0) return false;
+      if (dayOverrides.containsKey(date)) return false;
+      final slot = byWeekday[DateTime.parse(date).weekday]?[slotId];
+      return slot == null || slot.subjectId != subjectId;
+    };
   }
 
   Future<void> markAttendance(
@@ -1180,4 +1400,18 @@ class AppController extends ChangeNotifier {
     await _persist();
     notifyListeners();
   }
+}
+
+@immutable
+class DayScheduleImpact {
+  const DayScheduleImpact({
+    this.attendance = 0,
+    this.dutyLeaves = 0,
+    this.coverages = 0,
+  });
+  final int attendance;
+  final int dutyLeaves;
+  final int coverages;
+  int get total => attendance + dutyLeaves + coverages;
+  bool get isEmpty => total == 0;
 }
