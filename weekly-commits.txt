@@ -1,0 +1,27 @@
+
+--- 2026-12-12 | b101641 ---
+feat: Add day-wise overriding
+
+
+--- 2026-12-12 | 864bb54 ---
+feat: Add banner
+
+
+--- 2026-12-12 | 952bde5 ---
+feat: Imrpove home and calender page
+
+
+--- 2026-12-12 | 6241a80 ---
+feat: Improve home screen
+
+
+--- 2026-12-12 | 0be283a ---
+feat: Improve timetable page
+
+
+--- 2026-12-12 | 866244b ---
+feat: Add syllabus tracker
+
+
+--- 2026-12-12 | 4643db3 ---
+feat: initial commit
