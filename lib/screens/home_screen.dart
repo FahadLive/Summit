@@ -19,8 +19,9 @@ class HomeScreen extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       children: [
         PageTitle(
-          'Attend',
-          subtitle: '${weekdayName(today.weekday)}, ${shortDate(today)}',
+          'Summit',
+          subtitle:
+              '${weekdayName(today.weekday)}, ${defaultDateString(today)}',
         ),
         SurfaceCard(
           child: Column(
@@ -168,9 +169,9 @@ class HomeScreen extends StatelessWidget {
           final p = app.percentageForSubject(s.id);
           final records = app.countableForSubject(s.id);
           return Padding(
-            padding: const EdgeInsets.only(bottom: 9),
+            padding: const EdgeInsets.only(bottom: 12),
             child: SurfaceCard(
-              padding: const EdgeInsets.all(13),
+              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

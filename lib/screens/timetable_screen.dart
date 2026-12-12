@@ -19,6 +19,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
   List<LectureSlot> get draft => drafts[day] ?? <LectureSlot>[];
   set draft(List<LectureSlot> value) => drafts[day] = value;
   AppController get app => widget.app;
+
+  static const _dayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
   @override
   void initState() {
     super.initState();
@@ -69,82 +72,83 @@ class _TimetableScreenState extends State<TimetableScreen> {
           'Timetable',
           subtitle: 'A repeating weekly schedule with dated changes',
         ),
-        SurfaceCard(
-          child: Row(
-            children: [
-              const Icon(Icons.history_outlined, color: AppColors.primary),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Changes saved today apply to today and future dates. Past timetables stay unchanged.',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ),
-            ],
-          ),
-        ),
         const SizedBox(height: 16),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: List.generate(7, (i) {
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: 7,
+            separatorBuilder: (context, index) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
               final d = i + 1;
               final selected = day == d;
-              return Padding(
-                padding: const EdgeInsets.only(right: 7),
-                child: ChoiceChip(
-                  label: Text(
-                    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i],
-                  ),
-                  selected: selected,
-                  onSelected: (_) => _changeDay(d),
+              return ChoiceChip(
+                label: Text(_dayShort[i]),
+                selected: selected,
+                onSelected: (_) => _changeDay(d),
+                showCheckmark: false,
+                shape: const StadiumBorder(),
+                backgroundColor: AppColors.surface,
+                selectedColor: AppColors.primary,
+                side: BorderSide(
+                  color: selected ? AppColors.primary : AppColors.border,
+                ),
+                labelStyle: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? Colors.white : AppColors.muted,
                 ),
               );
-            }),
+            },
           ),
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                weekdayName(day),
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  weekdayName(day),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.text,
+                  ),
                 ),
               ),
-            ),
-            TextButton.icon(
-              onPressed: activeSubjects.isEmpty
-                  ? null
-                  : () {
-                      setState(
-                        () => draft = [
-                          ...draft,
-                          LectureSlot(
-                            id: app.newId('slot'),
-                            subjectId: activeSubjects.first.id,
-                            startMinute: 9 * 60 + 30 + draft.length * 60,
-                            endMinute: 10 * 60 + 30 + draft.length * 60,
-                          ),
-                        ],
-                      );
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Lecture added to draft. Save timetable to apply.',
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+                onPressed: activeSubjects.isEmpty
+                    ? null
+                    : () {
+                        setState(
+                          () => draft = [
+                            ...draft,
+                            LectureSlot(
+                              id: app.newId('slot'),
+                              subjectId: activeSubjects.first.id,
+                              startMinute: 9 * 60 + 30 + draft.length * 60,
+                              endMinute: 10 * 60 + 30 + draft.length * 60,
                             ),
-                            behavior: SnackBarBehavior.floating,
-                          ),
+                          ],
                         );
-                    },
-              icon: const Icon(Icons.add),
-              label: const Text('Add lecture'),
-            ),
-          ],
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Lecture added to draft. Save timetable to apply.',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                      },
+                icon: const Icon(Icons.add),
+                label: const Text('Add lecture'),
+              ),
+            ],
+          ),
         ),
         if (draft.isEmpty)
           SurfaceCard(
@@ -197,19 +201,32 @@ class _TimetableScreenState extends State<TimetableScreen> {
             final index = entry.key;
             final slot = entry.value;
             return Padding(
-              padding: const EdgeInsets.only(bottom: 9),
+              padding: const EdgeInsets.only(bottom: 12),
               child: SurfaceCard(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        Text(
-                          'Lecture ${index + 1}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            'Lecture ${index + 1}',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
                         ),
                         const Spacer(),
                         IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Remove lecture',
                           onPressed: () {
                             setState(() => draft.removeAt(index));
                             ScaffoldMessenger.of(context)
@@ -225,21 +242,59 @@ class _TimetableScreenState extends State<TimetableScreen> {
                           },
                           icon: const Icon(
                             Icons.delete_outline,
+                            size: 20,
                             color: AppColors.absentText,
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       value: activeSubjects.any((s) => s.id == slot.subjectId)
                           ? slot.subjectId
                           : null,
-                      decoration: const InputDecoration(labelText: 'Subject'),
+                      isExpanded: true,
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down,
+                        color: AppColors.muted,
+                      ),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: AppColors.text,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Subject',
+                        labelStyle: const TextStyle(color: AppColors.muted),
+                        filled: true,
+                        fillColor: AppColors.background,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(
+                            color: AppColors.primary,
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
                       items: activeSubjects
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
-                              child: Text(s.name),
+                              child: Text(
+                                s.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -255,11 +310,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
                           );
                       },
                     ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
-                          child: _timeButton(
-                            'Start',
+                          child: _timeField(
+                            'Starts',
                             slot.startMinute,
                             (v) => setState(
                               () => draft[index] = LectureSlot(
@@ -271,10 +327,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: _timeButton(
-                            'End',
+                          child: _timeField(
+                            'Ends',
                             slot.endMinute,
                             (v) => setState(
                               () => draft[index] = LectureSlot(
@@ -295,28 +351,69 @@ class _TimetableScreenState extends State<TimetableScreen> {
           }),
         const SizedBox(height: 12),
         FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
           onPressed: _save,
           icon: const Icon(Icons.save_outlined),
           label: const Text('Save this weekly schedule'),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Saturday and Sunday start as leave days. Add lectures to either day only when you have classes.',
-          style: TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
     );
   }
 
-  Widget _timeButton(String label, int minutes, ValueChanged<int> onPicked) =>
-      OutlinedButton(
-        onPressed: () async {
+  Widget _timeField(String label, int minutes, ValueChanged<int> onPicked) {
+    return Material(
+      color: AppColors.primarySoft,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
           final t = await showTimePicker(
             context: context,
             initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
           );
           if (t != null) onPicked(t.hour * 60 + t.minute);
         },
-        child: Text('$label · ${timeLabel(minutes)}'),
-      );
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.access_time, size: 18, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    Text(
+                      timeLabel(minutes),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -155,4 +155,22 @@ String weekdayName(int day) => const [
   'Saturday',
   'Sunday',
 ][day - 1];
+
+const List<String> months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 String shortDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
+String defaultDateString(DateTime d) =>
+    '${d.day} ${months[d.month - 1]}, ${d.year}';

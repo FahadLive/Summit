@@ -1,4 +1,4 @@
-# Attend — attendance tracker
+# Summit — attendance tracker
 
 <p align="center">
   <img src="assets/icon/app_icon.png" width="auto" height="400">
