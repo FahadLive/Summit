@@ -1,7 +1,7 @@
 # Summit — attendance tracker
 
 <p align="center">
-  <img src="assets/icon/app_icon.png" width="auto" height="400">
+  <img src="docs/banner.jpg" width="auto" height="400">
 </p>
 
 Offline-first attendance tracking app. Log your lecture hours (or class bunks - which ever you choose)
