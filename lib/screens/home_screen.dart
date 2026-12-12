@@ -5,6 +5,7 @@ import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
 import '../widgets/syllabus_coverage.dart';
+import '../widgets/status_segmented_control.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.app, required this.openTimetable});
@@ -195,7 +196,10 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    _statusSegments(context, today, slot, entry?.status),
+                    StatusSegmentedControl(
+                      selected: entry?.status,
+                      onChanged: (s) => _setStatus(context, today, slot, s),
+                    ),
                     if (duty != null) ...[
                       const SizedBox(height: 10),
                       StatusChip(
@@ -263,118 +267,6 @@ class HomeScreen extends StatelessWidget {
     AttendanceStatus.dutyLeave => AppColors.dutyText,
     _ => AppColors.border,
   };
-
-  Widget _statusSegments(
-    BuildContext context,
-    DateTime today,
-    LectureSlot slot,
-    AttendanceStatus? selected,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          _segment(
-            context,
-            today,
-            slot,
-            status: AttendanceStatus.present,
-            label: 'Present',
-            icon: Icons.check_rounded,
-            fill: AppColors.primarySoft,
-            foreground: AppColors.primary,
-            selected: selected == AttendanceStatus.present,
-          ),
-          _segment(
-            context,
-            today,
-            slot,
-            status: AttendanceStatus.absent,
-            label: 'Absent',
-            icon: Icons.close_rounded,
-            fill: AppColors.absent,
-            foreground: AppColors.absentText,
-            selected: selected == AttendanceStatus.absent,
-          ),
-          _segment(
-            context,
-            today,
-            slot,
-            status: AttendanceStatus.off,
-            label: 'Off',
-            icon: Icons.remove_rounded,
-            fill: AppColors.off,
-            foreground: AppColors.text,
-            selected: selected == AttendanceStatus.off,
-          ),
-          _segment(
-            context,
-            today,
-            slot,
-            status: AttendanceStatus.dutyLeave,
-            label: 'Duty',
-            icon: Icons.assignment_turned_in_outlined,
-            fill: AppColors.duty,
-            foreground: AppColors.dutyText,
-            selected: selected == AttendanceStatus.dutyLeave,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _segment(
-    BuildContext context,
-    DateTime today,
-    LectureSlot slot, {
-    required AttendanceStatus status,
-    required String label,
-    required IconData icon,
-    required Color fill,
-    required Color foreground,
-    required bool selected,
-  }) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: Material(
-          color: selected ? fill : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _setStatus(context, today, slot, status),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: selected ? foreground : AppColors.muted,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? foreground : AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Future<void> _setStatus(
     BuildContext context,

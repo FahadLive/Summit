@@ -4,6 +4,7 @@ import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/status_segmented_control.dart';
 import '../widgets/syllabus_coverage.dart';
 
 class CalendarScreen extends StatefulWidget {
@@ -16,12 +17,26 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime selected = dateOnly(DateTime.now());
+
+  static const _weekdayLetters = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+
+  AppController get app => widget.app;
+
   @override
   Widget build(BuildContext context) {
-    final first = DateTime(month.year, month.month, 1);
-    final days = DateTime(month.year, month.month + 1, 0).day;
-    final offset = first.weekday - 1;
-    final slots = widget.app.slotsFor(selected);
+    final slots = app.slotsFor(selected);
+    final markedCount = slots
+        .where((slot) => app.entryFor(selected, slot.id) != null)
+        .length;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       children: [
@@ -29,208 +44,432 @@ class _CalendarScreenState extends State<CalendarScreen> {
           'Attendance calendar',
           subtitle: 'A quick view of your attendance by day',
         ),
-        SurfaceCard(
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => setState(
-                      () => month = DateTime(month.year, month.month - 1),
-                    ),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        '${_monthName(month.month)} ${month.year}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 17,
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => setState(
-                      () => month = DateTime(month.year, month.month + 1),
-                    ),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  for (final d in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                    Expanded(
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            d,
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: ((offset + days + 6) ~/ 7) * 7,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 5,
-                  crossAxisSpacing: 4,
-                ),
-                itemBuilder: (context, index) {
-                  final day = index - offset + 1;
-                  if (day < 1 || day > days) return const SizedBox();
-                  final date = DateTime(month.year, month.month, day);
-                  final mark = widget.app.dayMark(date);
-                  final isSelected = dateKey(date) == dateKey(selected);
-                  final color = _markColor(mark);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => setState(() => selected = date),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? AppColors.primarySoft
-                            : color.withOpacity(.8),
-                        borderRadius: BorderRadius.circular(12),
-                        border: isSelected
-                            ? Border.all(color: AppColors.primary, width: 1.5)
-                            : null,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$day',
-                        style: TextStyle(
-                          fontWeight: isSelected
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.text,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  for (final item in [
-                    (DayMark.fullAttendance, 'Full'),
-                    (DayMark.partial, 'Partial'),
-                    (DayMark.fullAbsent, 'Absent'),
-                    (DayMark.notMarked, 'Not marked'),
-                  ])
-                    _Legend(color: _markColor(item.$1), label: item.$2),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        SectionTitle(
-          '${weekdayName(selected.weekday)}, ${shortDate(selected)}',
-        ),
+        _monthCard(),
+        const SizedBox(height: 14),
+        _legend(),
+        const SizedBox(height: 22),
+        _selectedDayHeader(slots.length, markedCount),
+        const SizedBox(height: 10),
         if (slots.isEmpty)
-          const SurfaceCard(child: Text('No classes scheduled for this day.'))
+          _emptyDay()
         else
-          ...slots.map((slot) {
-            final record = widget.app.entryFor(selected, slot.id);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: SurfaceCard(
-                padding: const EdgeInsets.all(13),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.app.subjectNameAt(selected, slot.subjectId),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Text(
-                          '${timeLabel(slot.startMinute)} – ${timeLabel(slot.endMinute)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    AttendanceStatusPicker(
-                      value: record?.status,
-                      onChanged: (s) async {
-                        if (s == AttendanceStatus.dutyLeave) {
-                          await _markDutyLeave(slot);
-                        } else {
-                          await widget.app.markAttendance(selected, slot, s);
-                          if (mounted) _showMessage('${s.label} saved');
-                        }
-                      },
-                      onUnmark: record == null
-                          ? null
-                          : () async {
-                              await widget.app.clearAttendance(
-                                selected,
-                                slot.id,
-                              );
-                              if (mounted) _showMessage('Status cleared');
-                            },
-                    ),
-                    SyllabusCoverageButton(
-                      app: widget.app,
-                      date: selected,
-                      slot: slot,
-                    ),
-                    if (_dutyTagFor(slot) != null) ...[
-                      const SizedBox(height: 6),
-                      StatusChip(
-                        label: _dutyTagFor(slot)!,
-                        color: AppColors.duty,
-                        foreground: AppColors.dutyText,
-                      ),
-                    ],
-                    if (record != null && widget.app.isCompensated(record.id))
-                      const Padding(
-                        padding: EdgeInsets.only(top: 5),
-                        child: Text(
-                          'Duty leave settled against this absence',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.dutyText,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          }),
+          ...slots.map((slot) => _lectureCard(slot)),
       ],
     );
   }
 
+  // Month grid ----------------------------------------------------------------
+
+  Widget _monthCard() {
+    final first = DateTime(month.year, month.month, 1);
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    final offset = first.weekday - 1;
+    final rows = ((offset + days + 6) ~/ 7);
+
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous month',
+                onPressed: () => setState(
+                  () => month = DateTime(month.year, month.month - 1),
+                ),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  '${_monthName(month.month)} ${month.year}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    color: AppColors.text,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next month',
+                onPressed: () => setState(
+                  () => month = DateTime(month.year, month.month + 1),
+                ),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              for (final d in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      d,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: rows * 7,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              childAspectRatio: 1.05,
+            ),
+            itemBuilder: (context, index) {
+              final day = index - offset + 1;
+              if (day < 1 || day > days) return const SizedBox();
+              return _dayCell(DateTime(month.year, month.month, day));
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dayCell(DateTime date) {
+    final mark = app.dayMark(date);
+    final isSelected = dateKey(date) == dateKey(selected);
+    final isToday = dateKey(date) == dateKey(dateOnly(DateTime.now()));
+
+    final fill = isSelected ? AppColors.primary : _markFill(mark);
+    final textColor = isSelected ? Colors.white : _markText(mark);
+
+    return Padding(
+      padding: const EdgeInsets.all(2),
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => selected = date),
+          child: Container(
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: isToday && !isSelected
+                  ? Border.all(color: AppColors.primary, width: 1.5)
+                  : null,
+            ),
+            child: Text(
+              '${date.day}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: isSelected || isToday
+                    ? FontWeight.w800
+                    : FontWeight.w600,
+                color: textColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _legend() => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: const [
+      _LegendChip(
+        color: AppColors.primarySoft,
+        dot: AppColors.primary,
+        label: 'Full',
+      ),
+      _LegendChip(
+        color: AppColors.duty,
+        dot: AppColors.dutyText,
+        label: 'Partial',
+      ),
+      _LegendChip(
+        color: AppColors.absent,
+        dot: AppColors.absentText,
+        label: 'Absent',
+      ),
+      _LegendChip(
+        color: AppColors.off,
+        dot: AppColors.muted,
+        label: 'Not marked',
+      ),
+    ],
+  );
+
+  // Selected day --------------------------------------------------------------
+
+  Widget _selectedDayHeader(int lectureCount, int markedCount) {
+    final isToday = dateKey(selected) == dateKey(dateOnly(DateTime.now()));
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isToday ? 'Today' : weekdayName(selected.weekday),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              Text(
+                shortDate(selected),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.text,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (lectureCount > 0)
+          _pill(
+            '$markedCount / $lectureCount marked',
+            background: AppColors.primarySoft,
+            foreground: AppColors.primary,
+          ),
+        if (!isToday)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+            onPressed: () => setState(() {
+              final now = dateOnly(DateTime.now());
+              selected = now;
+              month = DateTime(now.year, now.month);
+            }),
+            child: const Text('Today'),
+          ),
+      ],
+    );
+  }
+
+  Widget _emptyDay() => SurfaceCard(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: const BoxDecoration(
+              color: AppColors.primarySoft,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.weekend_outlined, color: AppColors.primary),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'No classes scheduled',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Nothing to mark on this day.',
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _lectureCard(LectureSlot slot) {
+    final record = app.entryFor(selected, slot.id);
+    final status = record == null ? null : app.effectiveStatus(record);
+    final duty = _dutyTagFor(slot);
+    final caption = record == null
+        ? 'Not marked yet'
+        : (status?.label ?? 'Pending duty resolution');
+    final compensated = record != null && app.isCompensated(record.id);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SurfaceCard(
+        padding: const EdgeInsets.all(16),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 4,
+                decoration: BoxDecoration(
+                  color: _statusColor(status),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            app.subjectNameAt(selected, slot.subjectId),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _pill(
+                          '${timeLabel(slot.startMinute)} – ${timeLabel(slot.endMinute)}',
+                          background: AppColors.primarySoft,
+                          foreground: AppColors.primary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    StatusSegmentedControl(
+                      selected: record?.status,
+                      onChanged: (s) => _setStatus(slot, s),
+                    ),
+                    if (duty != null) ...[
+                      const SizedBox(height: 10),
+                      StatusChip(
+                        label: duty,
+                        color: AppColors.duty,
+                        foreground: AppColors.dutyText,
+                      ),
+                    ],
+                    if (compensated) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Duty leave settled against this absence',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.dutyText,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (record != null)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.muted,
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: () async {
+                              await app.clearAttendance(selected, slot.id);
+                              if (mounted) _showMessage('Status cleared');
+                            },
+                            icon: const Icon(Icons.undo, size: 16),
+                            label: const Text(
+                              'Clear',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      ],
+                    ),
+                    SyllabusCoverageButton(
+                      app: app,
+                      date: selected,
+                      slot: slot,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setStatus(LectureSlot slot, AttendanceStatus status) async {
+    if (status == AttendanceStatus.dutyLeave) {
+      await _markDutyLeave(slot);
+      return;
+    }
+    await app.markAttendance(selected, slot, status);
+    if (mounted) _showMessage('${status.label} saved');
+  }
+
+  // Helpers -------------------------------------------------------------------
+
+  Widget _pill(
+    String label, {
+    required Color background,
+    required Color foreground,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: foreground,
+      ),
+    ),
+  );
+
+  Color _statusColor(AttendanceStatus? status) => switch (status) {
+    AttendanceStatus.present => AppColors.primary,
+    AttendanceStatus.absent => AppColors.absentText,
+    AttendanceStatus.dutyLeave => AppColors.dutyText,
+    _ => AppColors.border,
+  };
+
+  Color _markFill(DayMark mark) => switch (mark) {
+    DayMark.fullAttendance => AppColors.primarySoft,
+    DayMark.partial => AppColors.duty,
+    DayMark.fullAbsent => AppColors.absent,
+    DayMark.notMarked => Colors.transparent,
+  };
+
+  Color _markText(DayMark mark) => switch (mark) {
+    DayMark.fullAttendance => AppColors.primary,
+    DayMark.partial => AppColors.dutyText,
+    DayMark.fullAbsent => AppColors.absentText,
+    DayMark.notMarked => AppColors.muted,
+  };
+
+  String _monthName(int m) => const [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ][m - 1];
+
   String? _dutyTagFor(LectureSlot slot) {
-    for (final leave in widget.app.dutyLeaves) {
-      if (leave.date == dateKey(selected) && leave.slotId == slot.id)
-        return '${leave.tag} · ${widget.app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending'}';
+    for (final leave in app.dutyLeaves) {
+      if (leave.date == dateKey(selected) && leave.slotId == slot.id) {
+        final resolution =
+            app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending';
+        return '${leave.tag} · $resolution';
+      }
     }
     return null;
   }
@@ -244,11 +483,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Future<void> _markDutyLeave(LectureSlot slot) async {
-    if (widget.app.dutyTags.isEmpty) {
+    if (app.dutyTags.isEmpty) {
       _showMessage('Add a duty-leave tag in Manage first');
       return;
     }
-    String tag = widget.app.dutyTags.first;
+    String tag = app.dutyTags.first;
     bool entered = false;
     final result = await showDialog<bool>(
       context: context,
@@ -259,14 +498,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                widget.app.subjectNameAt(selected, slot.subjectId),
+                app.subjectNameAt(selected, slot.subjectId),
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: tag,
                 decoration: const InputDecoration(labelText: 'Duty-leave tag'),
-                items: widget.app.dutyTags
+                items: app.dutyTags
                     .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                     .toList(),
                 onChanged: (value) {
@@ -275,6 +514,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                activeColor: AppColors.primary,
                 title: const Text('Entered in official system'),
                 value: entered,
                 onChanged: (value) => setDialogState(() => entered = value),
@@ -291,6 +531,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Save duty leave'),
             ),
@@ -299,58 +540,61 @@ class _CalendarScreenState extends State<CalendarScreen> {
       ),
     );
     if (result == true) {
-      final added = await widget.app.markDutyLeaveForSlot(
+      final added = await app.markDutyLeaveForSlot(
         date: selected,
         slot: slot,
         tag: tag,
         entered: entered,
       );
-      if (mounted)
+      if (mounted) {
         _showMessage(
           added
-              ? 'Duty leave recorded for ${widget.app.subjectNameAt(selected, slot.subjectId)}'
+              ? 'Duty leave recorded for ${app.subjectNameAt(selected, slot.subjectId)}'
               : 'A duty leave is already recorded for this lecture',
         );
+      }
     }
   }
-
-  String _monthName(int m) => const [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ][m - 1];
-  Color _markColor(DayMark m) => switch (m) {
-    DayMark.fullAttendance => AppColors.primarySoft,
-    DayMark.partial => AppColors.duty,
-    DayMark.fullAbsent => AppColors.absent,
-    DayMark.notMarked => AppColors.off,
-  };
 }
 
-class _Legend extends StatelessWidget {
-  const _Legend({required this.color, required this.label});
+class _LegendChip extends StatelessWidget {
+  const _LegendChip({
+    required this.color,
+    required this.dot,
+    required this.label,
+  });
+
   final Color color;
+  final Color dot;
   final String label;
+
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 9,
-        height: 9,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(20),
       ),
-      const SizedBox(width: 5),
-      Text(label, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
-    ],
-  );
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
