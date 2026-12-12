@@ -1,6 +1,6 @@
 # Summit — Attendance Tracker
 
-\<p align="center"> \<img src="docs/banner.jpg" width="auto" height="400"> \</p>
+<p align="center"> <img src="docs/banner.jpg" width="auto" height="400"> </p>
 
 <p align="center">
   <img src="docs/screenshot-1.jpg" width="30%" alt="Summit screenshot 1">
