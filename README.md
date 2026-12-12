@@ -2,6 +2,12 @@
 
 \<p align="center"> \<img src="docs/banner.jpg" width="auto" height="400"> \</p>
 
+<p align="center">
+  <img src="docs/screenshot-1.jpg" width="30%" alt="Summit screenshot 1">
+  <img src="docs/screenshot-2.jpg" width="30%" alt="Summit screenshot 2">
+  <img src="docs/screenshot-3.jpg" width="30%" alt="Summit screenshot 3">
+</p>
+
 **A simple, offline-first attendance tracker for students.**
 
 Keep track of lectures, attendance, timetable changes and duty leaves — all in one place. Whether you're attending every class or occasionally taking a break, Summit helps you stay on top of your attendance.
