@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -787,16 +786,22 @@ class SyllabusManagementSection extends StatelessWidget {
   }
 
   /// Picks a CSV file, shows the summary, and imports it after confirmation.
+
   Future<void> _pickAndImport(BuildContext context) async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['csv'],
-      withData: true,
-    );
-    final bytes = picked?.files.first.bytes;
-    if (bytes == null || !context.mounted) return;
     try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+      );
+
+      if (picked == null || !context.mounted) return;
+
+      final bytes = await picked.readAsBytes();
+
+      if (!context.mounted) return;
+
       final json = SyllabusCsv.toJson(utf8.decode(bytes));
+
       final ok = await _confirm(
         context,
         title: 'Import CSV?',
@@ -804,9 +809,14 @@ class SyllabusManagementSection extends StatelessWidget {
             'Found ${SyllabusCsv.describe(json)}. Titles and links will be replaced with the file’s values. Progress is kept. Rows removed from the file are not deleted from the app.',
         action: 'Import',
       );
+
       if (!ok || !context.mounted) return;
+
       await app.importSyllabusMap(json, overwriteText: true);
-      if (context.mounted) _message(context, 'CSV imported');
+
+      if (context.mounted) {
+        _message(context, 'CSV imported');
+      }
     } catch (e) {
       if (context.mounted) {
         _message(
@@ -831,7 +841,9 @@ class SyllabusManagementSection extends StatelessWidget {
         await f.writeAsBytes(bytes, flush: true);
         file = XFile(f.path, mimeType: 'text/csv', name: name);
       }
-      await Share.shareXFiles([file], text: 'Syllabus CSV');
+      await SharePlus.instance.share(
+        ShareParams(files: [file], text: 'Syllabus CSV'),
+      );
     } catch (e) {
       debugPrint('Syllabus CSV share failed: $e');
       if (context.mounted) {
