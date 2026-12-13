@@ -36,16 +36,26 @@ class AppConfig {
 }
 
 class AppColors {
-  static const background = Color(0xFFF7F6F0);
+  AppColors._();
+
+  static const primary = Color(0xFF315E47);
+  static const primarySoft = Color(0xFFDCEBCB);
+  static const onPrimary = Colors.white;
+  static const background = Color(0xFFF3F8F1);
   static const surface = Colors.white;
-  static const primary = Color(0xFF315C46);
-  static const primarySoft = Color(0xFFDCEBDD);
-  static const absent = Color(0xFFF6DFDC);
-  static const absentText = Color(0xFFA34338);
-  static const off = Color(0xFFE8E8E8);
-  static const duty = Color(0xFFF5E9C9);
-  static const dutyText = Color(0xFF92702C);
-  static const text = Color(0xFF242923);
-  static const muted = Color(0xFF73796F);
-  static const border = Color(0xFFE7E7DF);
+  static const text = Color(0xFF1E2B22);
+  static const muted = Color(0xFF6B7D6F);
+  static const border = Color(0xFFDDE8D6);
+
+  // Status chips: pale fill (color) with dark label (foreground)
+  static const present = Color(0xFFCDEBD9);
+  static const presentText = Color(0xFF1F6B4A);
+  static const absent = Color(0xFFF9D3CF);
+  static const absentText = Color(0xFFA23B2E);
+  static const duty = Color(0xFFF7E6B8);
+  static const dutyText = Color(0xFF7A5A00);
+  static const off = Color(0xFFE9EEE6);
+
+  // Optional accent for highlights such as "fully marked today"
+  static const accentSage = Color(0xFFA9C98A);
 }
