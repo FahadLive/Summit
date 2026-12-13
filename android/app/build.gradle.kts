@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "in.draplive.summit"
+    namespace = "in.drapelive.summit"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 

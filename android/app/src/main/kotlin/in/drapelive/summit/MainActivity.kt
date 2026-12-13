@@ -1,4 +1,4 @@
-package com.example.summit
+package `in`.drapelive.summit
 
 import io.flutter.embedding.android.FlutterActivity
 
