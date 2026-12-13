@@ -46,6 +46,12 @@ class _AttendAppState extends State<AttendApp> {
       brightness: Brightness.light,
       surface: AppColors.surface,
     );
+
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    const minSize = Size(0, 50);
+
     return MaterialApp(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
@@ -84,6 +90,29 @@ class _AttendAppState extends State<AttendApp> {
                   ? FontWeight.w700
                   : FontWeight.w500,
             ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            minimumSize: minSize,
+            shape: shape,
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            side: const BorderSide(color: AppColors.primary),
+            minimumSize: minSize,
+            shape: shape,
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            minimumSize: minSize,
+            shape: shape,
           ),
         ),
       ),

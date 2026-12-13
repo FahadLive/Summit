@@ -357,14 +357,6 @@ class _TimetableScreenState extends State<TimetableScreen> {
           ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(50),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
           onPressed: _save,
           icon: const Icon(Icons.save_outlined),
           label: const Text('Save this weekly schedule'),
