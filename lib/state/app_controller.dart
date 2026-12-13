@@ -99,7 +99,7 @@ class AppController extends ChangeNotifier {
     }
     if (syllabusCourses.isEmpty) {
       try {
-        final bundled = await rootBundle.loadString('s6_syllabus.json');
+        final bundled = await rootBundle.loadString('assets/s6_syllabus.json');
         _mergeSyllabusJson(jsonDecode(bundled) as Map<String, dynamic>);
       } catch (_) {
         /* The app remains usable if the optional syllabus seed is unavailable. */
@@ -870,6 +870,117 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Syllabus: manual course editing and CSV import ----------------------------
+
+  bool canDeleteSyllabusCourse(String courseCode) =>
+      !classCoverages.any((c) => c.courseCode == courseCode);
+
+  Future<bool> addSyllabusCourse({
+    required String code,
+    required String title,
+    num? credits,
+  }) async {
+    final cleanCode = code.trim();
+    final cleanTitle = title.trim();
+    if (cleanCode.isEmpty ||
+        cleanTitle.isEmpty ||
+        courseByCode(cleanCode) != null) {
+      return false;
+    }
+    syllabusCourses = [
+      ...syllabusCourses,
+      SyllabusCourse(
+        courseCode: cleanCode,
+        title: cleanTitle,
+        credits: credits,
+        subjectId: null,
+        modules: const [],
+        teachingSequence: const [],
+        sequenceRationale: '',
+        labLinks: const {},
+        resources: const [],
+      ),
+    ];
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  /// The course code is fixed after creation, so class coverage stays linked.
+  Future<void> updateSyllabusCourse(
+    String courseCode, {
+    required String title,
+    num? credits,
+  }) async {
+    syllabusCourses = syllabusCourses.map((c) {
+      if (c.courseCode != courseCode) return c;
+      return SyllabusCourse(
+        courseCode: c.courseCode,
+        title: title.trim(),
+        credits: credits,
+        subjectId: c.subjectId,
+        modules: c.modules,
+        teachingSequence: c.teachingSequence,
+        sequenceRationale: c.sequenceRationale,
+        labLinks: c.labLinks,
+        resources: c.resources,
+      );
+    }).toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<bool> deleteSyllabusCourse(String courseCode) async {
+    if (!canDeleteSyllabusCourse(courseCode)) return false;
+    syllabusCourses = syllabusCourses
+        .where((c) => c.courseCode != courseCode)
+        .toList();
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> addSyllabusTopics(
+    String courseCode,
+    String moduleId,
+    List<String> titles,
+  ) async {
+    final clean = titles.map((t) => t.trim()).where((t) => t.isNotEmpty);
+    final added = [
+      for (final title in clean)
+        SyllabusTopic(id: newId('topic'), title: title),
+    ];
+    if (added.isEmpty) return;
+    final index = syllabusCourses.indexWhere((c) => c.courseCode == courseCode);
+    if (index < 0) return;
+    final course = syllabusCourses[index];
+    syllabusCourses[index] = course.copyWith(
+      modules: course.modules
+          .map(
+            (m) => m.id == moduleId
+                ? m.copyWith(topics: [...m.topics, ...added])
+                : m,
+          )
+          .toList(),
+      teachingSequence: [
+        ...course.teachingSequence,
+        for (final t in added) t.id,
+      ],
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> importSyllabusMap(
+    Map<String, dynamic> json, {
+    bool overwriteText = false,
+  }) async {
+    _validateSyllabusJson(json);
+    _mergeSyllabusJson(json, overwriteText: overwriteText);
+    await _persist();
+    notifyListeners();
+  }
+
   void _validateSyllabusJson(Map<String, dynamic> json) {
     final incoming = json['courses'];
     if (incoming is! List || incoming.isEmpty)
@@ -915,7 +1026,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _mergeSyllabusJson(Map<String, dynamic> json) {
+  void _mergeSyllabusJson(
+    Map<String, dynamic> json, {
+    bool overwriteText = false,
+  }) {
     final incoming = json['courses'];
     if (incoming is! List || incoming.isEmpty)
       throw const FormatException('No courses found in the syllabus JSON.');
@@ -942,12 +1056,24 @@ class AppController extends ChangeNotifier {
           final topicRaw = Map<String, dynamic>.from(topicValue as Map);
           final topicId = (topicRaw['id'] ?? '').toString();
           final previous = oldTopics[topicId];
+          final incomingTitle = (topicRaw['title'] ?? '').toString();
+          final incomingLinks = (topicRaw['resources'] as List? ?? const [])
+              .map(
+                (e) => SyllabusResource.fromJson(
+                  Map<String, dynamic>.from(e as Map),
+                ),
+              )
+              .toList();
           topics.add(
             SyllabusTopic(
               id: topicId,
-              title: previous?.title ?? (topicRaw['title'] ?? '').toString(),
+              title: overwriteText
+                  ? incomingTitle
+                  : (previous?.title ?? incomingTitle),
               progress: previous?.progress ?? TopicProgress.notStarted,
-              resources: previous?.resources ?? const [],
+              resources: overwriteText
+                  ? incomingLinks
+                  : (previous?.resources ?? const []),
             ),
           );
         }
@@ -958,7 +1084,7 @@ class AppController extends ChangeNotifier {
           SyllabusModule(
             id: '$code-M$moduleNo',
             moduleNo: moduleNo,
-            title: oldModule != null && oldModule.isNotEmpty
+            title: !overwriteText && oldModule != null && oldModule.isNotEmpty
                 ? oldModule.first.title
                 : (moduleRaw['title'] ?? 'Module $moduleNo').toString(),
             contactHours: moduleRaw['contact_hours'] as num?,
@@ -1019,7 +1145,7 @@ class AppController extends ChangeNotifier {
       final labLinksRaw = raw['lab_links'];
       final labLinks = labLinksRaw is Map
           ? labLinksRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
-          : <String, String>{};
+          : (old?.labLinks ?? <String, String>{});
       final course = SyllabusCourse(
         courseCode: code,
         title: title,
@@ -1027,7 +1153,9 @@ class AppController extends ChangeNotifier {
         subjectId: subjectId,
         modules: modules,
         teachingSequence: sequence,
-        sequenceRationale: (raw['sequence_rationale'] ?? '').toString(),
+        sequenceRationale: raw.containsKey('sequence_rationale')
+            ? (raw['sequence_rationale'] ?? '').toString()
+            : (old?.sequenceRationale ?? ''),
         labLinks: labLinks,
         resources: parsedResources.isNotEmpty
             ? parsedResources

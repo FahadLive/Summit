@@ -1,8 +1,17 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../models/app_models.dart';
+import '../services/syllabus_csv.dart';
 import '../state/app_controller.dart';
 import './common.dart';
 
@@ -14,8 +23,40 @@ class SyllabusManagementSection extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+        SnackBar(
+          content: Text(text),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'OK',
+            onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+            },
+          ),
+          persist: true, // Flutter 3.38+ supports; disable auto-dismiss
+          duration: const Duration(seconds: 8), // Fallback for older versions
+        ),
       );
+  }
+
+  Future<bool> _confirm(BuildContext context, String title, String body) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    return yes == true;
   }
 
   @override
@@ -23,17 +64,54 @@ class SyllabusManagementSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(
-          'Syllabus',
-          action: 'Import JSON',
-          onTap: () => _importJson(context),
+        const SectionTitle('Syllabus'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            FilledButton.icon(
+              onPressed: () => _courseForm(context),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add course'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _importCsv(context),
+              icon: const Icon(Icons.upload_file_outlined, size: 18),
+              label: const Text('Import CSV'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _shareCsv(
+                context,
+                SyllabusCsv.build(app.syllabusCourses),
+                'syllabus.csv',
+              ),
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const Text('Download CSV'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _shareCsv(
+                context,
+                SyllabusCsv.template(),
+                'syllabus_template.csv',
+              ),
+              icon: const Icon(Icons.description_outlined, size: 18),
+              label: const Text('Template'),
+            ),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Download, edit in Sheets or Excel, then import. Keep the header row and topic_id values.',
+            style: TextStyle(fontSize: 11, color: AppColors.muted),
+          ),
         ),
         if (app.syllabusCourses.isEmpty)
           const Card(
             child: Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'No syllabus imported yet.',
+                'No syllabus yet. Add a course or import a CSV.',
                 style: TextStyle(color: AppColors.muted),
               ),
             ),
@@ -53,36 +131,69 @@ class SyllabusManagementSection extends StatelessWidget {
         .where((t) => t.progress == TopicProgress.inProgress)
         .length;
     final mappedSubject = course.subjectId;
+
     return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        title: Text(
-          course.title,
-          style: const TextStyle(fontWeight: FontWeight.w700),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        // ⚠️ Key fix: remove custom trailing, let ExpansionTile use default expand arrow
+        // Course actions move to title Row's PopupMenuButton
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                course.title,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Course options',
+              icon: const Icon(Icons.more_vert, size: 20),
+              padding: EdgeInsets.zero,
+              // Ensure touch target not less than 48dp
+              splashRadius: 24,
+              onSelected: (choice) {
+                if (choice == 'edit') _courseForm(context, course: course);
+                if (choice == 'delete') _deleteCourse(context, course);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit course')),
+                PopupMenuItem(value: 'delete', child: Text('Delete course')),
+              ],
+            ),
+          ],
         ),
         subtitle: Text(
-          '${course.courseCode} · $completed/${topics.length} completed${inProgress > 0 ? ' · $inProgress in progress' : ''}${mappedSubject == null ? ' · Not linked' : ''}',
+          '${course.courseCode} · $completed/${topics.length} completed'
+          '${inProgress > 0 ? ' · $inProgress in progress' : ''}'
+          '${mappedSubject == null ? ' · Not linked' : ''}',
           style: const TextStyle(fontSize: 11, color: AppColors.muted),
         ),
         children: [
-          if (topics.isNotEmpty)
+          // Progress bar
+          if (topics.isNotEmpty) ...[
             LinearProgressIndicator(
               value: completed / topics.length,
               minHeight: 5,
               color: AppColors.primary,
               backgroundColor: AppColors.border,
             ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 12),
+          ],
+
+          // Subject dropdown: remove hint, keep label only (avoid redundancy)
           DropdownButtonFormField<String>(
             value: app.subjects.any((s) => s.id == mappedSubject)
                 ? mappedSubject
                 : null,
             isExpanded: true,
-            hint: const Text('Select a subject'),
+            // Remove hint: const Text('Select a subject'),
             decoration: const InputDecoration(
               labelText: 'Linked attendance subject',
               isDense: true,
+              border: OutlineInputBorder(),
             ),
             items: app.subjects
                 .where(
@@ -105,44 +216,58 @@ class SyllabusManagementSection extends StatelessWidget {
             },
           ),
           const SizedBox(height: 8),
+
+          // Resources
           if (course.resources.any((r) => r.url.trim().isNotEmpty))
             Align(
               alignment: Alignment.centerLeft,
               child: Wrap(
-                spacing: 4,
-                runSpacing: 4,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final resource in course.resources.where(
                     (r) => r.url.trim().isNotEmpty,
                   ))
                     ActionChip(
-                      avatar: const Icon(Icons.link, size: 14),
+                      avatar: const Icon(Icons.link, size: 16),
                       label: Text(
                         resource.title,
-                        style: const TextStyle(fontSize: 10),
+                        style: const TextStyle(fontSize: 11),
                       ),
                       onPressed: () => _open(resource.url),
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
                     ),
                 ],
               ),
             ),
+
+          // Modules: flatten and ensure touch targets for action buttons
+          const SizedBox(height: 12),
+          const Divider(),
           for (final module in course.modules)
-            Card(
-              color: AppColors.background,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                childrenPadding: const EdgeInsets.only(left: 16, bottom: 8),
+                // Keep default shape to ensure semantics correctness (ExpansionTile is platform-adaptive)
+                // Remove shape: const Border() and collapsedShape: const Border()
                 title: Row(
                   children: [
                     Expanded(
                       child: Text(
                         'M${module.moduleNo} · ${module.title}',
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                     PopupMenuButton<String>(
+                      tooltip: 'Module options',
+                      icon: const Icon(Icons.more_horiz, size: 18),
+                      padding: EdgeInsets.zero,
+                      splashRadius: 24,
                       onSelected: (choice) async {
                         if (choice == 'edit')
                           await _editModule(context, course, module);
@@ -151,11 +276,14 @@ class SyllabusManagementSection extends StatelessWidget {
                             course.courseCode,
                             module.id,
                           );
-                          if (context.mounted)
+                          if (context.mounted) {
                             _message(
                               context,
-                              ok ? 'Module deleted' : 'Module has recorded class coverage and cannot be deleted',
+                              ok
+                                  ? 'Module deleted'
+                                  : 'Module has recorded coverage',
                             );
+                          }
                         }
                       },
                       itemBuilder: (_) => const [
@@ -172,7 +300,8 @@ class SyllabusManagementSection extends StatelessWidget {
                   ],
                 ),
                 subtitle: Text(
-                  '${module.topics.length} topics${module.contactHours == null ? '' : ' · ${module.contactHours} hrs'}',
+                  '${module.topics.length} topics'
+                  '${module.contactHours == null ? '' : ' · ${module.contactHours} hrs'}',
                   style: const TextStyle(fontSize: 10, color: AppColors.muted),
                 ),
                 children: [
@@ -181,42 +310,34 @@ class SyllabusManagementSection extends StatelessWidget {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
-                      onPressed: () => _addTopic(context, course, module),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Add topic'),
+                      onPressed: () => _addTopics(context, course, module),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text(
+                        'Add topics',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(
+                          0,
+                          48,
+                        ), // Force 48dp touch height
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+
+          // Add module button
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: () => _addModule(context, course),
-              icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
               label: const Text('Add module'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
             ),
           ),
-          if (course.sequenceRationale.isNotEmpty)
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: const Text(
-                'Why this teaching order?',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    course.sequenceRationale,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
         ],
       ),
     );
@@ -249,36 +370,42 @@ class SyllabusManagementSection extends StatelessWidget {
               style: const TextStyle(fontSize: 9, color: AppColors.muted),
             ),
       trailing: PopupMenuButton<String>(
+        tooltip: 'Topic options',
+        splashRadius: 24,
         onSelected: (choice) async {
           if (choice == 'edit') await _editTopic(context, course, topic);
-          if (choice == 'started')
+          if (choice == 'started') {
             await app.setTopicProgress(
               course.courseCode,
               topic.id,
               TopicProgress.inProgress,
             );
-          if (choice == 'completed')
+          }
+          if (choice == 'completed') {
             await app.setTopicProgress(
               course.courseCode,
               topic.id,
               TopicProgress.completed,
             );
-          if (choice == 'reset')
+          }
+          if (choice == 'reset') {
             await app.setTopicProgress(
               course.courseCode,
               topic.id,
               TopicProgress.notStarted,
             );
+          }
           if (choice == 'delete') {
             final deleted = await app.deleteSyllabusTopic(
               course.courseCode,
               topic.id,
             );
-            if (context.mounted)
+            if (context.mounted) {
               _message(
                 context,
                 deleted ? 'Topic deleted' : 'Topic has class history; keep it or edit its title instead',
               );
+            }
           }
         },
         itemBuilder: (_) => const [
@@ -293,54 +420,210 @@ class SyllabusManagementSection extends StatelessWidget {
     );
   }
 
-  Future<void> _importJson(BuildContext context) async {
-    final controller = TextEditingController();
-    final source = await showDialog<String>(
+  // ---------- Course form ----------
+
+  Future<void> _courseForm(
+    BuildContext context, {
+    SyllabusCourse? course,
+  }) async {
+    final code = TextEditingController(text: course?.courseCode ?? '');
+    final title = TextEditingController(text: course?.title ?? '');
+    final credits = TextEditingController(
+      text: course?.credits?.toString() ?? '',
+    );
+    String? error;
+    final save = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import syllabus JSON'),
-        content: SizedBox(
-          width: 420,
-          child: TextField(
-            controller: controller,
-            minLines: 8,
-            maxLines: 15,
-            decoration: const InputDecoration(
-              hintText: 'Paste the syllabus JSON here',
-              alignLabelWithHint: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text(course == null ? 'Add course' : 'Edit course'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: code,
+                    enabled: course == null,
+                    decoration: InputDecoration(
+                      labelText: 'Course code',
+                      helperText: course == null
+                          ? 'Cannot be changed later'
+                          : null,
+                    ),
+                  ),
+                  TextField(
+                    controller: title,
+                    autofocus: course != null,
+                    decoration: const InputDecoration(
+                      labelText: 'Course title',
+                    ),
+                  ),
+                  TextField(
+                    controller: credits,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Credits (optional)',
+                    ),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(
+                          color: AppColors.absentText,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final problem = _courseProblem(
+                  code.text,
+                  title.text,
+                  credits.text,
+                  isNew: course == null,
+                );
+                if (problem != null) {
+                  set(() => error = problem);
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Import'),
-          ),
-        ],
       ),
     );
-    if (source != null && source.trim().isNotEmpty) {
-      try {
-        await app.importSyllabusJson(source);
-        if (context.mounted)
-          _message(
-            context,
-            'Syllabus imported and merged with existing progress',
-          );
-      } catch (error) {
-        if (context.mounted)
-          _message(
-            context,
-            'Import failed: ${error is FormatException ? error.message : 'Invalid JSON'}',
-          );
+    if (save == true) {
+      final cr = num.tryParse(credits.text.trim());
+      if (course == null) {
+        await app.addSyllabusCourse(
+          code: code.text,
+          title: title.text,
+          credits: cr,
+        );
+        if (context.mounted) _message(context, 'Course added');
+      } else {
+        await app.updateSyllabusCourse(
+          course.courseCode,
+          title: title.text,
+          credits: cr,
+        );
+        if (context.mounted) _message(context, 'Course updated');
       }
     }
-    controller.dispose();
+    code.dispose();
+    title.dispose();
+    credits.dispose();
   }
+
+  String? _courseProblem(
+    String code,
+    String title,
+    String credits, {
+    required bool isNew,
+  }) {
+    if (code.trim().isEmpty || title.trim().isEmpty) {
+      return 'Course code and title are required.';
+    }
+    if (isNew && app.courseByCode(code.trim()) != null) {
+      return 'A course with code ${code.trim()} already exists.';
+    }
+    if (credits.trim().isNotEmpty && num.tryParse(credits.trim()) == null) {
+      return 'Credits must be a number.';
+    }
+    return null;
+  }
+
+  Future<void> _deleteCourse(
+    BuildContext context,
+    SyllabusCourse course,
+  ) async {
+    if (!app.canDeleteSyllabusCourse(course.courseCode)) {
+      _message(
+        context,
+        'This course has recorded class coverage. Clear that coverage before deleting it.',
+      );
+      return;
+    }
+    final yes = await _confirm(
+      context,
+      'Delete course?',
+      '“${course.title}” and its ${course.topics.length} topics will be removed. Attendance records are kept.',
+    );
+    if (!yes) return;
+    final ok = await app.deleteSyllabusCourse(course.courseCode);
+    if (context.mounted) {
+      _message(context, ok ? 'Course deleted' : 'Course could not be deleted');
+    }
+  }
+
+  // ---------- CSV ----------
+
+  Future<void> _importCsv(BuildContext context) async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['csv'],
+      withData: true,
+    );
+    final bytes = picked?.files.first.bytes;
+    if (bytes == null || !context.mounted) return;
+    try {
+      final json = SyllabusCsv.toJson(utf8.decode(bytes));
+      final ok = await _confirm(
+        context,
+        'Import CSV?',
+        'Found ${SyllabusCsv.describe(json)}. Course, module and topic names and links will be replaced with the file’s values. Progress is kept. Rows removed from the file are not deleted from the app.',
+      );
+      if (!ok) return;
+      await app.importSyllabusMap(json, overwriteText: true);
+      if (context.mounted) _message(context, 'CSV imported');
+    } catch (e) {
+      if (context.mounted) {
+        _message(
+          context,
+          'Import failed: ${e is FormatException ? e.message : 'Could not read that file'}',
+        );
+      }
+    }
+  }
+
+  Future<void> _shareCsv(BuildContext context, String csv, String name) async {
+    try {
+      // BOM so Excel and Sheets detect UTF-8 correctly.
+      final bytes = Uint8List.fromList(utf8.encode('\uFEFF$csv'));
+      final XFile file;
+      if (kIsWeb) {
+        file = XFile.fromData(bytes, mimeType: 'text/csv', name: name);
+      } else {
+        final dir = await getTemporaryDirectory();
+        final f = File('${dir.path}/$name');
+        await f.writeAsBytes(bytes, flush: true);
+        file = XFile(f.path, mimeType: 'text/csv', name: name);
+      }
+      await Share.shareXFiles([file], text: 'Syllabus CSV');
+    } catch (e) {
+      debugPrint('Syllabus CSV share failed: $e');
+      if (context.mounted) _message(context, 'Could not create the CSV file');
+    }
+  }
+
+  // ---------- Modules and topics ----------
 
   Future<void> _addModule(BuildContext context, SyllabusCourse course) async {
     final controller = TextEditingController();
@@ -405,20 +688,30 @@ class SyllabusManagementSection extends StatelessWidget {
     controller.dispose();
   }
 
-  Future<void> _addTopic(
+  /// One topic per line, so a whole unit can be entered at once.
+  Future<void> _addTopics(
     BuildContext context,
     SyllabusCourse course,
     SyllabusModule module,
   ) async {
     final controller = TextEditingController();
-    final title = await showDialog<String>(
+    final text = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add topic'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Topic title'),
+        title: const Text('Add topics'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 10,
+            decoration: const InputDecoration(
+              labelText: 'Topic titles',
+              helperText: 'One topic per line',
+              alignLabelWithHint: true,
+            ),
+          ),
         ),
         actions: [
           TextButton(
@@ -432,9 +725,13 @@ class SyllabusManagementSection extends StatelessWidget {
         ],
       ),
     );
-    if (title != null && title.trim().isNotEmpty) {
-      await app.addSyllabusTopic(course.courseCode, module.id, title);
-      if (context.mounted) _message(context, 'Topic added');
+    if (text != null) {
+      final lines = text.split('\n');
+      final count = lines.where((l) => l.trim().isNotEmpty).length;
+      await app.addSyllabusTopics(course.courseCode, module.id, lines);
+      if (context.mounted && count > 0) {
+        _message(context, '$count topic(s) added');
+      }
     }
     controller.dispose();
   }
@@ -505,8 +802,9 @@ class SyllabusManagementSection extends StatelessWidget {
                         if (linkTitle.text.trim().isEmpty ||
                             uri == null ||
                             !uri.hasScheme ||
-                            uri.host.isEmpty)
+                            uri.host.isEmpty) {
                           return;
+                        }
                         set(() {
                           resources.add(
                             SyllabusResource(
@@ -554,8 +852,61 @@ class SyllabusManagementSection extends StatelessWidget {
     linkUrl.dispose();
   }
 
+  Future<void> _importJson(BuildContext context) async {
+    final controller = TextEditingController();
+    final source = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import syllabus JSON'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: controller,
+            minLines: 8,
+            maxLines: 15,
+            decoration: const InputDecoration(
+              hintText: 'Paste the syllabus JSON here',
+              alignLabelWithHint: true,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (source != null && source.trim().isNotEmpty) {
+      try {
+        await app.importSyllabusJson(source);
+        if (context.mounted) {
+          _message(
+            context,
+            'Syllabus imported and merged with existing progress',
+          );
+        }
+      } catch (error) {
+        if (context.mounted) {
+          _message(
+            context,
+            'Import failed: ${error is FormatException ? error.message : 'Invalid JSON'}',
+          );
+        }
+      }
+    }
+    controller.dispose();
+  }
+
   Future<void> _open(String url) async {
     final uri = Uri.tryParse(url);
-    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 }
