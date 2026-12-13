@@ -214,6 +214,9 @@ class AppController extends ChangeNotifier {
   AttendanceEntry? entryFor(DateTime date, String slotId) =>
       attendance['${dateKey(date)}|$slotId'];
 
+  List<LectureSlot> unmarkedSlotsFor(DateTime date) =>
+      slotsFor(date).where((s) => entryFor(date, s.id) == null).toList();
+
   Future<void> saveSubject({String? id, required String name}) async {
     final clean = name.trim();
     if (clean.isEmpty) return;

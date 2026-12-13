@@ -10,6 +10,10 @@ class NotificationService {
   bool _ready = false;
   Future<void>? _initializing;
 
+  static const _reminderTimes = ['12:45', '17:00', '21:30'];
+  static const _baseId = 7400;
+  static const _windowDays = 7;
+
   Future<void> initialize() async {
     if (_ready) return;
     if (_initializing != null) {
@@ -56,42 +60,57 @@ class NotificationService {
 
   Future<void> sync(AppController app) async {
     await initialize();
-    for (var i = 0; i < 3; i++) {
-      await _plugin.cancel(7400 + i);
+    final slotCount = _reminderTimes.length * _windowDays;
+    for (var i = 0; i < slotCount; i++) {
+      await _plugin.cancel(_baseId + i);
     }
-    if (!app.hasUnsettledDutyLeaves) return;
-    final times = ['12:45', '17:00', '21:30'];
-    for (var i = 0; i < times.length; i++) {
-      if (app.reminderEnabled[times[i]] != true) continue;
-      final parts = times[i].split(':');
-      var next = tz.TZDateTime(
-        tz.local,
-        DateTime.now().year,
-        DateTime.now().month,
-        DateTime.now().day,
-        int.parse(parts[0]),
-        int.parse(parts[1]),
-      );
-      if (!next.isAfter(tz.TZDateTime.now(tz.local)))
-        next = next.add(const Duration(days: 1));
-      await _plugin.zonedSchedule(
-        7400 + i,
-        'Duty leaves to resolve',
-        '${app.dutyLeaves.where((d) => app.dutyResolution(d.date, d.subjectId) == null).length} duty leave(s) still need a Present/Absent decision.',
-        next,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'duty_leave_reminders',
-            'Duty leave reminders',
-            channelDescription: 'Reminders for unresolved duty leaves',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
+
+    final now = tz.TZDateTime.now(tz.local);
+    for (var offset = 0; offset < _windowDays; offset++) {
+      final day = DateTime(now.year, now.month, now.day + offset);
+      final unmarked = app.unmarkedSlotsFor(day);
+      if (unmarked.isEmpty) continue;
+
+      final subjects = unmarked
+          .map((s) => app.subjectNameAt(day, s.subjectId))
+          .toSet()
+          .toList();
+      final body =
+          '${unmarked.length} class${unmarked.length == 1 ? '' : 'es'} not marked: '
+          '${subjects.join(', ')}';
+
+      for (var i = 0; i < _reminderTimes.length; i++) {
+        if (app.reminderEnabled[_reminderTimes[i]] != true) continue;
+        final parts = _reminderTimes[i].split(':');
+        final when = tz.TZDateTime(
+          tz.local,
+          day.year,
+          day.month,
+          day.day,
+          int.parse(parts[0]),
+          int.parse(parts[1]),
+        );
+        if (!when.isAfter(now)) continue;
+
+        await _plugin.zonedSchedule(
+          _baseId + offset * _reminderTimes.length + i,
+          'Mark attendance',
+          body,
+          when,
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'attendance_reminders',
+              'Attendance reminders',
+              channelDescription:
+                  'Reminders for classes whose attendance is not marked',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+            ),
+            iOS: DarwinNotificationDetails(),
           ),
-          iOS: DarwinNotificationDetails(),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        matchDateTimeComponents: DateTimeComponents.time,
-      );
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      }
     }
   }
 }

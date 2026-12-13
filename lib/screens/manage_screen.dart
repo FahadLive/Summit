@@ -33,6 +33,16 @@ class ManageScreen extends StatelessWidget {
       );
   }
 
+  String _todayStatus() {
+    final today = dateOnly(DateTime.now());
+    final total = app.slotsFor(today).length;
+    if (total == 0) return 'No classes scheduled today';
+    final missing = app.unmarkedSlotsFor(today).length;
+    return missing == 0
+        ? 'Today is fully marked'
+        : '$missing of $total class${total == 1 ? '' : 'es'} not marked today';
+  }
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
@@ -152,14 +162,12 @@ class ManageScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Unresolved reminders',
+              'Attendance reminders',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 3),
             Text(
-              app.hasUnsettledDutyLeaves
-                  ? '${app.dutyLeaves.where((d) => app.dutyResolution(d.date, d.subjectId) == null).length} duty leave(s) pending'
-                  : 'No pending duty leaves',
+              _todayStatus(),
               style: const TextStyle(fontSize: 11, color: AppColors.muted),
             ),
             for (final item in [
@@ -176,20 +184,22 @@ class ManageScreen extends StatelessWidget {
                   if (value) {
                     final granted = await notifications.requestPermission();
                     if (!granted) {
-                      if (context.mounted)
+                      if (context.mounted) {
                         _message(
                           context,
                           'Allow notifications in system settings to use reminders',
                         );
+                      }
                       return;
                     }
                   }
                   await app.setReminder(item.$1, value);
-                  if (context.mounted)
+                  if (context.mounted) {
                     _message(
                       context,
                       value ? 'Reminder enabled' : 'Reminder disabled',
                     );
+                  }
                 },
               ),
             Align(
@@ -198,20 +208,21 @@ class ManageScreen extends StatelessWidget {
                 onPressed: () async {
                   final granted = await notifications.requestPermission();
                   await notifications.sync(app);
-                  if (context.mounted)
+                  if (context.mounted) {
                     _message(
                       context,
                       granted
                           ? 'Notifications allowed'
                           : 'Enable notifications in system settings',
                     );
+                  }
                 },
                 icon: const Icon(Icons.notifications_active_outlined, size: 17),
                 label: const Text('Allow notifications'),
               ),
             ),
             const Text(
-              'Only sent while duty leaves are pending.',
+              'Sent only when a class day still has unmarked attendance.',
               style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ],
