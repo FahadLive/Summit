@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/day_schedule_editor.dart';
 import '../widgets/status_segmented_control.dart';
 import '../widgets/syllabus_coverage.dart';
+import '../widgets/duty_leave_dialog.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.app});
@@ -689,7 +690,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (leave.date == dateKey(selected) && leave.slotId == slot.id) {
         final resolution =
             app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending';
-        return '${leave.tag} · $resolution';
+        return '${leave.displayLabel} · $resolution';
       }
     }
     return null;
@@ -705,75 +706,31 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Future<void> _markDutyLeave(LectureSlot slot) async {
     if (app.dutyTags.isEmpty) {
-      _showMessage('Add a duty-leave tag in Manage first');
+      _showMessage('Add a duty-leave category in Manage first');
       return;
     }
-    String tag = app.dutyTags.first;
-    bool entered = false;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Mark duty leave'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                app.subjectNameAt(selected, slot.subjectId),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: tag,
-                decoration: const InputDecoration(labelText: 'Duty-leave tag'),
-                items: app.dutyTags
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) setDialogState(() => tag = value);
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: AppColors.primary,
-                title: const Text('Entered in official system'),
-                value: entered,
-                onChanged: (value) => setDialogState(() => entered = value),
-              ),
-              const Text(
-                'Resolve later as Present or Absent.',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save duty leave'),
-            ),
-          ],
-        ),
-      ),
+    final result = await showDutyLeaveDialog(
+      context,
+      app: app,
+      subjectName: app.subjectNameAt(selected, slot.subjectId),
+      initialSubjectId: slot.subjectId,
+      initialDate: selected,
+      initialTag: app.dutyTags.first,
     );
-    if (result == true) {
-      final added = await app.markDutyLeaveForSlot(
-        date: selected,
-        slot: slot,
-        tag: tag,
-        entered: entered,
+    if (result == null || !mounted) return;
+    final added = await app.markDutyLeaveForSlot(
+      date: selected,
+      slot: slot,
+      tag: result.tag,
+      eventName: result.eventName,
+      reason: result.reason,
+    );
+    if (mounted) {
+      _showMessage(
+        added
+            ? 'Duty leave recorded for ${app.subjectNameAt(selected, slot.subjectId)}'
+            : 'A duty leave is already recorded for this lecture',
       );
-      if (mounted) {
-        _showMessage(
-          added
-              ? 'Duty leave recorded for ${app.subjectNameAt(selected, slot.subjectId)}'
-              : 'A duty leave is already recorded for this lecture',
-        );
-      }
     }
   }
 }

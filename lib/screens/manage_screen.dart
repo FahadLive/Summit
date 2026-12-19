@@ -15,6 +15,7 @@ import '../state/app_controller.dart';
 import '../widgets/common.dart';
 import '../widgets/syllabus_management.dart';
 import '../services/notification_service.dart';
+import '../widgets/duty_leave_dialog.dart';
 
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
@@ -239,7 +240,7 @@ class ManageScreen extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             const Text(
-              'CSV · filter by status, subject, date or duty tag',
+              'CSV · filter by status, subject, date, category or program',
               style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
             const SizedBox(height: 8),
@@ -257,7 +258,7 @@ class ManageScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Duty leave tags',
+              'Categories',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
@@ -276,7 +277,7 @@ class ManageScreen extends StatelessWidget {
             TextButton.icon(
               onPressed: () => _addTag(context),
               icon: const Icon(Icons.add),
-              label: const Text('Add tag'),
+              label: const Text('Add category'),
             ),
           ],
         ),
@@ -285,170 +286,209 @@ class ManageScreen extends StatelessWidget {
   );
 
   Widget _dutyLeaveGroups(BuildContext context) {
-    if (app.dutyLeaves.isEmpty)
+    if (app.dutyLeaves.isEmpty) {
       return const SurfaceCard(
         child: Text(
           'No duty leaves yet.',
           style: TextStyle(color: AppColors.muted),
         ),
       );
+    }
     final tags = app.dutyLeaves.map((d) => d.tag).toSet().toList()..sort();
     return Column(
       children: [
-        for (final tag in tags) ...[
-          Card(
-            child: ExpansionTile(
-              tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-              childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      tag,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  StatusChip(
-                    label:
-                        '${app.dutyLeaves.where((d) => d.tag == tag).length}',
-                    color: AppColors.duty,
-                    foreground: AppColors.dutyText,
-                  ),
-                ],
-              ),
-              children: [
-                for (final subjectId
-                    in (app.dutyLeaves
-                        .where((d) => d.tag == tag)
-                        .map((d) => d.subjectId)
-                        .toSet()
-                        .toList()
-                      ..sort(
-                        (a, b) =>
-                            app.subjectName(a).compareTo(app.subjectName(b)),
-                      )))
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(
-                      app.subjectName(subjectId),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    children: [
-                      for (final date
-                          in (app.dutyLeaves
-                              .where(
-                                (d) => d.tag == tag && d.subjectId == subjectId,
-                              )
-                              .map((d) => d.date)
-                              .toSet()
-                              .toList()
-                            ..sort((a, b) => b.compareTo(a))))
-                        Builder(
-                          builder: (context) {
-                            final records = app.dutyLeaves
-                                .where(
-                                  (d) =>
-                                      d.tag == tag &&
-                                      d.subjectId == subjectId &&
-                                      d.date == date,
-                                )
-                                .toList();
-                            final resolution = app.dutyResolution(
-                              date,
-                              subjectId,
-                            );
-                            final enteredCount = records
-                                .where((d) => d.entered)
-                                .length;
-                            return ListTile(
-                              contentPadding: const EdgeInsets.only(left: 8),
-                              dense: true,
-                              title: Text(_prettyDate(date)),
-                              subtitle: Text(
-                                '${records.length} ${records.length == 1 ? 'record' : 'records'} · $enteredCount entered',
-                              ),
-                              trailing: PopupMenuButton<String>(
-                                tooltip: 'Resolve duty leave',
-                                onSelected: (choice) async {
-                                  final status = choice.endsWith('present')
-                                      ? AttendanceStatus.present
-                                      : AttendanceStatus.absent;
-                                  if (choice == 'delete') {
-                                    for (final record in records) {
-                                      await app.deleteDutyLeave(record.id);
-                                    }
-                                    _message(
-                                      context,
-                                      'Duty leave records deleted',
-                                    );
-                                  } else if (choice.startsWith('date:')) {
-                                    await app.resolveDutyLeaves(date, status);
-                                    _message(
-                                      context,
-                                      'All duty leaves on this date marked ${status.label.toLowerCase()}',
-                                    );
-                                  } else {
-                                    await app.resolveDutyLeaves(
-                                      date,
-                                      status,
-                                      subjectId: subjectId,
-                                    );
-                                    _message(
-                                      context,
-                                      '${app.subjectName(subjectId)} marked ${status.label.toLowerCase()}',
-                                    );
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  const PopupMenuItem(
-                                    value: 'date:present',
-                                    child: Text('Resolve whole date · Present'),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'date:absent',
-                                    child: Text('Resolve whole date · Absent'),
-                                  ),
-                                  const PopupMenuDivider(),
-                                  const PopupMenuItem(
-                                    value: 'subject:present',
-                                    child: Text('This subject · Present'),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'subject:absent',
-                                    child: Text('This subject · Absent'),
-                                  ),
-                                  const PopupMenuDivider(),
-                                  const PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Delete these records'),
-                                  ),
-                                ],
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    StatusChip(
-                                      label: resolution?.label ?? 'Pending',
-                                      color:
-                                          resolution?.color ?? AppColors.duty,
-                                      foreground:
-                                          resolution?.foreground ??
-                                          AppColors.dutyText,
-                                    ),
-                                    const Icon(Icons.more_vert, size: 18),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ],
+        for (final tag in tags) Card(child: _categoryTile(context, tag)),
       ],
     );
+  }
+
+  Widget _categoryTile(BuildContext context, String tag) {
+    final records = app.dutyLeaves.where((d) => d.tag == tag).toList();
+    final events = records.map((d) => d.eventName.trim()).toSet().toList()
+      ..sort((a, b) {
+        if (a.isEmpty) return 1;
+        if (b.isEmpty) return -1;
+        return a.compareTo(b);
+      });
+    return ExpansionTile(
+      tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              tag,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          StatusChip(
+            label: '${records.length}',
+            color: AppColors.duty,
+            foreground: AppColors.dutyText,
+          ),
+        ],
+      ),
+      children: [for (final event in events) _eventTile(context, tag, event)],
+    );
+  }
+
+  Widget _eventTile(BuildContext context, String tag, String event) {
+    final records = app.dutyLeaves
+        .where((d) => d.tag == tag && d.eventName.trim() == event)
+        .toList();
+
+    // One row per subject on each date, so the resolve menu works per group.
+    final groups = <String, List<DutyLeave>>{};
+    for (final r in records) {
+      groups.putIfAbsent('${r.date}|${r.subjectId}', () => []).add(r);
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) => groups[b]!.first.date.compareTo(groups[a]!.first.date));
+
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: Text(
+        event.isEmpty ? 'No program named' : event,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: event.isEmpty ? AppColors.muted : AppColors.text,
+        ),
+      ),
+      subtitle: Text(
+        '${records.length} record${records.length == 1 ? '' : 's'}',
+        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+      ),
+      children: [for (final key in keys) _recordTile(context, groups[key]!)],
+    );
+  }
+
+  Widget _recordTile(BuildContext context, List<DutyLeave> records) {
+    final first = records.first;
+    final resolution = app.dutyResolution(first.date, first.subjectId);
+    final reasons = records
+        .map((d) => d.reason.trim())
+        .where((r) => r.isNotEmpty)
+        .toSet()
+        .join(' · ');
+
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 4),
+      dense: true,
+      onTap: () => _editRecords(context, records),
+      title: Text(
+        '${_prettyDate(first.date)} · ${app.subjectName(first.subjectId)}',
+      ),
+      subtitle: reasons.isEmpty
+          ? null
+          : Text(
+              reasons,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+      trailing: _resolutionMenu(context, records, resolution),
+    );
+  }
+
+  Widget _resolutionMenu(
+    BuildContext context,
+    List<DutyLeave> records,
+    AttendanceStatus? resolution,
+  ) {
+    final first = records.first;
+    return PopupMenuButton<String>(
+      tooltip: 'Resolve duty leave',
+      onSelected: (choice) async {
+        final status = choice.endsWith('present')
+            ? AttendanceStatus.present
+            : AttendanceStatus.absent;
+        if (choice == 'delete') {
+          for (final record in records) {
+            await app.deleteDutyLeave(record.id);
+          }
+          if (context.mounted) _message(context, 'Duty leave records deleted');
+        } else if (choice.startsWith('date:')) {
+          await app.resolveDutyLeaves(first.date, status);
+          if (context.mounted) {
+            _message(
+              context,
+              'All duty leaves on this date marked ${status.label.toLowerCase()}',
+            );
+          }
+        } else {
+          await app.resolveDutyLeaves(
+            first.date,
+            status,
+            subjectId: first.subjectId,
+          );
+          if (context.mounted) {
+            _message(
+              context,
+              '${app.subjectName(first.subjectId)} marked ${status.label.toLowerCase()}',
+            );
+          }
+        }
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: 'date:present',
+          child: Text('Resolve whole date · Present'),
+        ),
+        PopupMenuItem(
+          value: 'date:absent',
+          child: Text('Resolve whole date · Absent'),
+        ),
+        PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'subject:present',
+          child: Text('This subject · Present'),
+        ),
+        PopupMenuItem(
+          value: 'subject:absent',
+          child: Text('This subject · Absent'),
+        ),
+        PopupMenuDivider(),
+        PopupMenuItem(value: 'delete', child: Text('Delete these records')),
+      ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          StatusChip(
+            label: resolution?.label ?? 'Pending',
+            color: resolution?.color ?? AppColors.duty,
+            foreground: resolution?.foreground ?? AppColors.dutyText,
+          ),
+          const Icon(Icons.more_vert, size: 18),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editRecords(
+    BuildContext context,
+    List<DutyLeave> records,
+  ) async {
+    final first = records.first;
+    final result = await showDutyLeaveDialog(
+      context,
+      app: app,
+      subjectName: app.subjectName(first.subjectId),
+      initialSubjectId: first.subjectId,
+      initialDate: DateTime.parse(first.date),
+      initialTag: first.tag,
+      initialEventName: first.eventName,
+      initialReason: first.reason,
+      title: 'Edit duty leave',
+      confirmLabel: 'Save changes',
+    );
+    if (result == null || !context.mounted) return;
+    for (final record in records) {
+      await app.editDutyLeave(
+        record.id,
+        tag: result.tag,
+        eventName: result.eventName,
+        reason: result.reason,
+      );
+    }
+    if (context.mounted) _message(context, 'Duty leave updated');
   }
 
   String _prettyDate(String value) {
@@ -460,7 +500,16 @@ class ManageScreen extends StatelessWidget {
     String kind = 'all';
     String subject = 'all';
     String tag = 'all';
+    String event = 'all';
     DateTime? day;
+    final events =
+        app.dutyLeaves
+            .map((d) => d.eventName.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -468,78 +517,107 @@ class ManageScreen extends StatelessWidget {
           title: const Text('Export CSV'),
           content: SizedBox(
             width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: kind,
-                  decoration: const InputDecoration(labelText: 'Records'),
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('All records')),
-                    DropdownMenuItem(value: 'present', child: Text('Present')),
-                    DropdownMenuItem(value: 'absent', child: Text('Absent')),
-                    DropdownMenuItem(value: 'duty', child: Text('Duty leaves')),
-                  ],
-                  onChanged: (v) => set(() => kind = v ?? 'all'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: subject,
-                  decoration: const InputDecoration(labelText: 'Subject'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: 'all',
-                      child: Text('All subjects'),
-                    ),
-                    ...app.subjects.map(
-                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
-                    ),
-                  ],
-                  onChanged: (v) => set(() => subject = v ?? 'all'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: tag,
-                  decoration: const InputDecoration(labelText: 'Duty tag'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: 'all',
-                      child: Text('All tags'),
-                    ),
-                    ...app.dutyTags.map(
-                      (t) => DropdownMenuItem(value: t, child: Text(t)),
-                    ),
-                  ],
-                  onChanged: (v) => set(() => tag = v ?? 'all'),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Date'),
-                  subtitle: Text(
-                    day == null ? 'Any date' : _prettyDate(dateKey(day!)),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: kind,
+                    decoration: const InputDecoration(labelText: 'Records'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All records'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'present',
+                        child: Text('Present'),
+                      ),
+                      DropdownMenuItem(value: 'absent', child: Text('Absent')),
+                      DropdownMenuItem(
+                        value: 'duty',
+                        child: Text('Duty leaves'),
+                      ),
+                    ],
+                    onChanged: (v) => set(() => kind = v ?? 'all'),
                   ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.calendar_month),
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: ctx,
-                        initialDate: day ?? DateTime.now(),
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2100),
-                      );
-                      if (d != null) set(() => day = dateOnly(d));
-                    },
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: subject,
+                    decoration: const InputDecoration(labelText: 'Subject'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All subjects'),
+                      ),
+                      ...app.subjects.map(
+                        (s) =>
+                            DropdownMenuItem(value: s.id, child: Text(s.name)),
+                      ),
+                    ],
+                    onChanged: (v) => set(() => subject = v ?? 'all'),
                   ),
-                ),
-                if (day != null)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => set(() => day = null),
-                      child: const Text('Clear date'),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: tag,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All categories'),
+                      ),
+                      ...app.dutyTags.map(
+                        (t) => DropdownMenuItem(value: t, child: Text(t)),
+                      ),
+                    ],
+                    onChanged: (v) => set(() => tag = v ?? 'all'),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: event,
+                    decoration: const InputDecoration(
+                      labelText: 'Program / event',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All programs'),
+                      ),
+                      ...events.map(
+                        (e) => DropdownMenuItem(value: e, child: Text(e)),
+                      ),
+                    ],
+                    onChanged: (v) => set(() => event = v ?? 'all'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Date'),
+                    subtitle: Text(
+                      day == null ? 'Any date' : _prettyDate(dateKey(day!)),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.calendar_month),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: day ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (d != null) set(() => day = dateOnly(d));
+                      },
                     ),
                   ),
-              ],
+                  if (day != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => set(() => day = null),
+                        child: const Text('Clear date'),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -556,20 +634,37 @@ class ManageScreen extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
+
     final rows = <List<String>>[
-      ['Date', 'Day', 'Subject', 'Status', 'Duty tag', 'Entered', 'Resolution'],
+      [
+        'Date',
+        'Day',
+        'Subject',
+        'Status',
+        'Category',
+        'Program / event',
+        'Reason',
+        'Resolution',
+      ],
     ];
+
+    bool matchesDuty(DutyLeave d) =>
+        (tag == 'all' || d.tag == tag) &&
+        (event == 'all' || d.eventName.trim() == event);
+
     if (kind != 'duty') {
       for (final e in app.attendance.values) {
         if (kind == 'all' && e.status == AttendanceStatus.dutyLeave) continue;
         final status = app.effectiveStatus(e);
         if (status == null ||
             status == AttendanceStatus.dutyLeave ||
-            status == AttendanceStatus.off && kind != 'all')
+            status == AttendanceStatus.off && kind != 'all') {
           continue;
+        }
         if (kind == 'present' && status != AttendanceStatus.present ||
-            kind == 'absent' && status != AttendanceStatus.absent)
+            kind == 'absent' && status != AttendanceStatus.absent) {
           continue;
+        }
         if (subject != 'all' && e.subjectId != subject) continue;
         if (day != null && e.date != dateKey(day!)) continue;
         final duty = e.status == AttendanceStatus.dutyLeave
@@ -577,29 +672,32 @@ class ManageScreen extends StatelessWidget {
                   .where((d) => d.date == e.date && d.slotId == e.slotId)
                   .toList()
             : <DutyLeave>[];
-        if (tag != 'all' && (duty.isEmpty || duty.first.tag != tag)) continue;
+        final leave = duty.isEmpty ? null : duty.first;
+        if ((tag != 'all' || event != 'all') &&
+            (leave == null || !matchesDuty(leave))) {
+          continue;
+        }
         final date = DateTime.parse(e.date);
         rows.add([
           e.date,
           weekdayName(date.weekday),
           app.subjectNameAt(date, e.subjectId),
           status.label,
-          duty.isEmpty ? '' : duty.first.tag,
-          duty.isEmpty
-              ? ''
-              : duty.first.entered
-              ? 'Yes'
-              : 'No',
-          duty.isEmpty ? '' : status.label,
+          leave?.tag ?? '',
+          leave?.eventName ?? '',
+          leave?.reason ?? '',
+          leave == null ? '' : status.label,
         ]);
       }
     }
+
     if (kind == 'all' || kind == 'duty') {
       for (final d in app.dutyLeaves) {
-        if (subject != 'all' && d.subjectId != subject ||
-            tag != 'all' && d.tag != tag ||
-            day != null && d.date != dateKey(day!))
+        if ((subject != 'all' && d.subjectId != subject) ||
+            !matchesDuty(d) ||
+            (day != null && d.date != dateKey(day!))) {
           continue;
+        }
         final date = DateTime.parse(d.date);
         rows.add([
           d.date,
@@ -607,11 +705,13 @@ class ManageScreen extends StatelessWidget {
           app.subjectNameAt(date, d.subjectId),
           'Duty leave',
           d.tag,
-          d.entered ? 'Yes' : 'No',
+          d.eventName,
+          d.reason,
           app.dutyResolution(d.date, d.subjectId)?.label ?? 'Pending',
         ]);
       }
     }
+
     String csvCell(String value) => '"${value.replaceAll('"', '""')}"';
     final csv =
         '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
@@ -631,12 +731,14 @@ class ManageScreen extends StatelessWidget {
       }
 
       await Share.shareXFiles([xfile], text: 'Attendance export');
-      if (context.mounted)
+      if (context.mounted) {
         _message(context, '${rows.length - 1} record(s) exported');
+      }
     } catch (error, stack) {
       debugPrint('CSV export failed: $error\n$stack');
-      if (context.mounted)
+      if (context.mounted) {
         _message(context, 'Could not create the CSV file: $error');
+      }
     }
   }
 
@@ -722,85 +824,29 @@ class ManageScreen extends StatelessWidget {
     if (active.isEmpty || app.dutyTags.isEmpty) {
       _message(
         context,
-        'Add an active subject and at least one duty-leave tag first',
+        'Add an active subject and at least one category first',
       );
       return;
     }
-    DateTime date = dateOnly(DateTime.now());
-    String subjectId = active.first.id;
-    String tag = app.dutyTags.first;
-    bool entered = false;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Record duty leave'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: subjectId,
-                decoration: const InputDecoration(labelText: 'Subject'),
-                items: active
-                    .map(
-                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
-                    )
-                    .toList(),
-                onChanged: (v) => set(() => subjectId = v!),
-              ),
-              DropdownButtonFormField<String>(
-                value: tag,
-                decoration: const InputDecoration(labelText: 'Tag'),
-                items: app.dutyTags
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (v) => set(() => tag = v!),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Date'),
-                subtitle: Text(shortDate(date)),
-                trailing: const Icon(Icons.calendar_month),
-                onTap: () async {
-                  final d = await showDatePicker(
-                    context: ctx,
-                    initialDate: date,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (d != null) set(() => date = dateOnly(d));
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Entered in official system'),
-                value: entered,
-                onChanged: (v) => set(() => entered = v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Add'),
-            ),
-          ],
-        ),
-      ),
+    final result = await showDutyLeaveDialog(
+      context,
+      app: app,
+      subjects: active,
+      initialSubjectId: active.first.id,
+      initialDate: dateOnly(DateTime.now()),
+      initialTag: app.dutyTags.first,
+      title: 'Record duty leave',
+      confirmLabel: 'Add',
     );
-    if (result == true) {
-      await app.addDutyLeave(
-        date: date,
-        subjectId: subjectId,
-        tag: tag,
-        entered: entered,
-      );
-      if (context.mounted) _message(context, 'Duty leave recorded');
-    }
+    if (result == null || !context.mounted) return;
+    await app.addDutyLeave(
+      date: result.date,
+      subjectId: result.subjectId,
+      tag: result.tag,
+      eventName: result.eventName,
+      reason: result.reason,
+    );
+    if (context.mounted) _message(context, 'Duty leave recorded');
   }
 
   Future<void> _addTag(BuildContext context) async {
@@ -808,11 +854,11 @@ class ManageScreen extends StatelessWidget {
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('New duty-leave tag'),
+        title: const Text('New category'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Tag name'),
+          decoration: const InputDecoration(labelText: 'Category name'),
         ),
         actions: [
           TextButton(

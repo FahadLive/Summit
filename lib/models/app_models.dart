@@ -140,21 +140,38 @@ class DutyLeave {
     required this.date,
     required this.subjectId,
     required this.tag,
-    required this.entered,
+    this.eventName = '',
+    this.reason = '',
     this.compensatedAttendanceId,
     this.slotId,
     this.resolvedStatus,
   });
+
   final String id;
   final String date;
   final String subjectId;
+
+  /// Broad category, e.g. "NSS", "Association event", "Other".
   final String tag;
-  final bool entered;
+
+  /// Specific program or event within the category.
+  final String eventName;
+
+  /// Optional free-text reason.
+  final String reason;
+
   final String? compensatedAttendanceId;
   final String? slotId;
   final AttendanceStatus? resolvedStatus;
+
+  /// "NSS · Blood donation camp", or just the category if no event name.
+  String get displayLabel =>
+      eventName.trim().isEmpty ? tag : '$tag · ${eventName.trim()}';
+
   DutyLeave copyWith({
-    bool? entered,
+    String? tag,
+    String? eventName,
+    String? reason,
     String? compensatedAttendanceId,
     bool clearCompensation = false,
     AttendanceStatus? resolvedStatus,
@@ -163,8 +180,9 @@ class DutyLeave {
     id: id,
     date: date,
     subjectId: subjectId,
-    tag: tag,
-    entered: entered ?? this.entered,
+    tag: tag ?? this.tag,
+    eventName: eventName ?? this.eventName,
+    reason: reason ?? this.reason,
     compensatedAttendanceId: clearCompensation
         ? null
         : compensatedAttendanceId ?? this.compensatedAttendanceId,
@@ -173,22 +191,26 @@ class DutyLeave {
         ? null
         : resolvedStatus ?? this.resolvedStatus,
   );
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'date': date,
     'subjectId': subjectId,
     'tag': tag,
-    'entered': entered,
+    'eventName': eventName,
+    'reason': reason,
     'compensatedAttendanceId': compensatedAttendanceId,
     'slotId': slotId,
     'resolvedStatus': resolvedStatus?.name,
   };
+
   factory DutyLeave.fromJson(Map<String, dynamic> j) => DutyLeave(
     id: j['id'],
     date: j['date'],
     subjectId: j['subjectId'],
     tag: j['tag'],
-    entered: j['entered'] ?? false,
+    eventName: (j['eventName'] ?? '').toString(),
+    reason: (j['reason'] ?? '').toString(),
     compensatedAttendanceId: j['compensatedAttendanceId'],
     slotId: j['slotId'],
     resolvedStatus: j['resolvedStatus'] == null

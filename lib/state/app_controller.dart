@@ -701,7 +701,6 @@ class AppController extends ChangeNotifier {
           date: entry.date,
           subjectId: slot.subjectId,
           tag: dutyTags.isEmpty ? 'Other' : dutyTags.first,
-          entered: false,
           slotId: slot.id,
           resolvedStatus:
               dutySubjectResolutions['${entry.date}|${slot.subjectId}'] ??
@@ -717,7 +716,8 @@ class AppController extends ChangeNotifier {
     required DateTime date,
     required LectureSlot slot,
     required String tag,
-    required bool entered,
+    required String eventName,
+    String reason = '',
   }) async {
     final key = dateKey(date);
     final alreadyRecorded = dutyLeaves.any(
@@ -731,20 +731,20 @@ class AppController extends ChangeNotifier {
         date: key,
         subjectId: slot.subjectId,
         tag: tag,
-        entered: entered,
+        eventName: eventName.trim(),
+        reason: reason.trim(),
         slotId: slot.id,
         resolvedStatus:
             dutySubjectResolutions['$key|${slot.subjectId}'] ??
             dutyDateResolutions[key],
       ),
     ];
-    final entry = AttendanceEntry(
+    attendance['$key|${slot.id}'] = AttendanceEntry(
       date: key,
       slotId: slot.id,
       subjectId: slot.subjectId,
       status: AttendanceStatus.dutyLeave,
     );
-    attendance[entry.id] = entry;
     await _persist();
     notifyListeners();
     return true;
@@ -770,7 +770,8 @@ class AppController extends ChangeNotifier {
     required DateTime date,
     required String subjectId,
     required String tag,
-    required bool entered,
+    required String eventName,
+    String reason = '',
   }) async {
     final key = dateKey(date);
     dutyLeaves = [
@@ -780,7 +781,8 @@ class AppController extends ChangeNotifier {
         date: key,
         subjectId: subjectId,
         tag: tag,
-        entered: entered,
+        eventName: eventName.trim(),
+        reason: reason.trim(),
         resolvedStatus:
             dutySubjectResolutions['$key|$subjectId'] ??
             dutyDateResolutions[key],
@@ -790,9 +792,43 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Edits the category, event, reason and entry flag of an existing record.
+  Future<void> editDutyLeave(
+    String id, {
+    String? tag,
+    String? eventName,
+    String? reason,
+  }) async {
+    dutyLeaves = dutyLeaves
+        .map(
+          (d) => d.id == id
+              ? d.copyWith(
+                  tag: tag,
+                  eventName: eventName?.trim(),
+                  reason: reason?.trim(),
+                )
+              : d,
+        )
+        .toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  /// Previously used program/event names for a category, most recent first.
+  /// Used to offer quick-pick suggestions in the duty-leave dialog.
+  List<String> eventNamesFor(String tag) {
+    final sorted = [...dutyLeaves]..sort((a, b) => b.date.compareTo(a.date));
+    final seen = <String>{};
+    final names = <String>[];
+    for (final d in sorted) {
+      final name = d.eventName.trim();
+      if (d.tag == tag && name.isNotEmpty && seen.add(name)) names.add(name);
+    }
+    return names;
+  }
+
   Future<void> updateDutyLeave(
     DutyLeave item, {
-    bool? entered,
     String? absentEntryId,
     bool clearSettlement = false,
   }) async {
@@ -800,7 +836,6 @@ class AppController extends ChangeNotifier {
         .map(
           (d) => d.id == item.id
               ? d.copyWith(
-                  entered: entered,
                   compensatedAttendanceId: absentEntryId,
                   clearCompensation: clearSettlement,
                 )

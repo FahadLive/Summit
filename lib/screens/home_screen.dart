@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/day_schedule_editor.dart';
 import '../widgets/syllabus_coverage.dart';
 import '../widgets/status_segmented_control.dart';
+import '../widgets/duty_leave_dialog.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.app});
@@ -389,8 +390,11 @@ class HomeScreen extends StatelessWidget {
 
   String? _dutyTagFor(DateTime date, LectureSlot slot) {
     for (final leave in app.dutyLeaves) {
-      if (leave.date == dateKey(date) && leave.slotId == slot.id)
-        return '${leave.tag} · ${app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending'}';
+      if (leave.date == dateKey(date) && leave.slotId == slot.id) {
+        final status =
+            app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending';
+        return '${leave.displayLabel} · $status';
+      }
     }
     return null;
   }
@@ -409,75 +413,32 @@ class HomeScreen extends StatelessWidget {
     LectureSlot slot,
   ) async {
     if (app.dutyTags.isEmpty) {
-      _message(context, 'Add a duty-leave tag in Manage first');
+      _message(context, 'Add a category in Manage first');
       return;
     }
-    String tag = app.dutyTags.first;
-    bool entered = false;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Mark duty leave'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                app.subjectNameAt(date, slot.subjectId),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: tag,
-                decoration: const InputDecoration(labelText: 'Duty-leave tag'),
-                items: app.dutyTags
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) setDialogState(() => tag = value);
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: AppColors.primary,
-                title: const Text('Entered in official system'),
-                value: entered,
-                onChanged: (value) => setDialogState(() => entered = value),
-              ),
-              const Text(
-                'Resolve later as Present or Absent.',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save duty leave'),
-            ),
-          ],
-        ),
-      ),
+    final result = await showDutyLeaveDialog(
+      context,
+      app: app,
+      subjectName: app.subjectNameAt(date, slot.subjectId),
+      initialSubjectId: slot.subjectId,
+      initialDate: date,
+      initialTag: app.dutyTags.first,
     );
-    if (result == true) {
-      final added = await app.markDutyLeaveForSlot(
-        date: date,
-        slot: slot,
-        tag: tag,
-        entered: entered,
+    if (result == null || !context.mounted) return;
+    final added = await app.markDutyLeaveForSlot(
+      date: date,
+      slot: slot,
+      tag: result.tag,
+      eventName: result.eventName,
+      reason: result.reason,
+    );
+    if (context.mounted) {
+      _message(
+        context,
+        added
+            ? 'Duty leave recorded'
+            : 'A duty leave is already recorded for this lecture',
       );
-      if (context.mounted)
-        _message(
-          context,
-          added
-              ? 'Duty leave recorded'
-              : 'A duty leave is already recorded for this lecture',
-        );
     }
   }
 }
