@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter/foundation.dart';
 
 import '../state/app_controller.dart';
 
@@ -115,24 +116,26 @@ class NotificationService {
 
         if (!when.isAfter(now)) continue;
 
-        await _plugin.zonedSchedule(
-          id: _baseId + offset * _reminderTimes.length + i,
-          title: 'Mark attendance',
-          body: body,
-          scheduledDate: when,
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'attendance_reminders',
-              'Attendance reminders',
-              channelDescription:
-                  'Reminders for classes whose attendance is not marked',
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
+        if (!kIsWeb) {
+          await _plugin.zonedSchedule(
+            id: _baseId + offset * _reminderTimes.length + i,
+            title: 'Mark attendance',
+            body: body,
+            scheduledDate: when,
+            notificationDetails: const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'attendance_reminders',
+                'Attendance reminders',
+                channelDescription:
+                    'Reminders for classes whose attendance is not marked',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+              ),
+              iOS: DarwinNotificationDetails(),
             ),
-            iOS: DarwinNotificationDetails(),
-          ),
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        );
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+        }
       }
     }
   }

@@ -49,6 +49,175 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
   }
 
+  Future<bool?> _confirmCopyTimetable({
+    required DayScheduleImpact impact,
+    required bool overwrittenOverride,
+  }) {
+    final affectedRecords = <String>[
+      if (impact.attendance > 0) '${impact.attendance} attendance record(s)',
+      if (impact.dutyLeaves > 0) '${impact.dutyLeaves} duty leave(s)',
+      if (impact.coverages > 0) '${impact.coverages} syllabus record(s)',
+    ];
+
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm timetable copy'),
+        content: Text(
+          'The schedule for ${shortDate(selected)} will be replaced.'
+          '${overwrittenOverride ? '\n\nThe existing customized schedule will be overwritten.' : ''}'
+          '${affectedRecords.isNotEmpty ? '\n\nThese records will no longer match the copied schedule and will be removed:\n\n• ${affectedRecords.join('\n• ')}' : ''}'
+          '\n\nMatching attendance, duty leaves and syllabus records will be preserved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showCopyTimetableDialog() async {
+    final destination = dateOnly(selected);
+    final today = dateOnly(DateTime.now());
+
+    if (!destination.isBefore(today)) return;
+
+    bool copyFromDate = false;
+    DateTime sourceDate = today;
+
+    final request = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Copy timetable'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Destination: ${shortDate(destination)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              RadioListTile<bool>(
+                contentPadding: EdgeInsets.zero,
+                value: false,
+                groupValue: copyFromDate,
+                onChanged: (value) {
+                  if (value != null) {
+                    setDialogState(() => copyFromDate = value);
+                  }
+                },
+                title: const Text('Current weekly timetable'),
+                subtitle: const Text(
+                  'Use the current schedule for this weekday.',
+                ),
+              ),
+              RadioListTile<bool>(
+                contentPadding: EdgeInsets.zero,
+                value: true,
+                groupValue: copyFromDate,
+                onChanged: (value) {
+                  if (value != null) {
+                    setDialogState(() => copyFromDate = value);
+                  }
+                },
+                title: const Text('Copy from another date'),
+                subtitle: const Text(
+                  'Copy the actual schedule from a different date.',
+                ),
+              ),
+              if (copyFromDate) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: sourceDate,
+                      firstDate: DateTime(1900),
+                      lastDate: today,
+                    );
+
+                    if (picked != null) {
+                      setDialogState(() {
+                        sourceDate = dateOnly(picked);
+                      });
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: Text('Source: ${shortDate(sourceDate)}'),
+                ),
+                if (dateKey(sourceDate) == dateKey(destination))
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Choose a different source date.',
+                      style: TextStyle(
+                        color: AppColors.absentText,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed:
+                  copyFromDate && dateKey(sourceDate) == dateKey(destination)
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: const Text('Review'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted || request != true) return;
+
+    final impact = copyFromDate
+        ? app.copyTimetableFromDateImpact(sourceDate, destination)
+        : app.copyCurrentTimetableImpact(destination, destination);
+
+    final overwrittenOverride = app.hasDayOverride(destination);
+
+    final confirmed = await _confirmCopyTimetable(
+      impact: impact,
+      overwrittenOverride: overwrittenOverride,
+    );
+
+    if (!mounted || confirmed != true) return;
+
+    if (copyFromDate) {
+      await app.copyTimetableFromDate(sourceDate, destination);
+    } else {
+      await app.copyCurrentTimetableToDates(destination, destination);
+    }
+
+    if (!mounted) return;
+
+    setState(() {});
+
+    _showMessage('Timetable copied to ${shortDate(destination)}');
+  }
+
   // Month grid ----------------------------------------------------------------
 
   Widget _monthCard() {
@@ -273,6 +442,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 foreground: AppColors.dutyText,
               ),
             const Spacer(),
+            if (selected.isBefore(dateOnly(DateTime.now())))
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _showCopyTimetableDialog,
+                icon: const Icon(Icons.copy_all_outlined, size: 18),
+                label: const Text('Copy timetable'),
+              ),
             TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.primary,

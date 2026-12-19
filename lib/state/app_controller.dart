@@ -362,6 +362,196 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Copies the latest weekly timetable to a range of previous dates.
+  ///
+  /// Each destination date receives the schedule for its own weekday.
+  /// Existing attendance records are deliberately left untouched.
+  Future<int> copyCurrentTimetableToDates(DateTime start, DateTime end) async {
+    final today = dateOnly(DateTime.now());
+    var first = dateOnly(start);
+    var last = dateOnly(end);
+
+    if (first.isAfter(last)) {
+      final temp = first;
+      first = last;
+      last = temp;
+    }
+
+    // This operation is specifically for previous dates.
+    if (!last.isBefore(today)) {
+      throw ArgumentError('Select dates before today.');
+    }
+
+    if (timetableVersions.isEmpty) return 0;
+
+    final currentVersion = versionFor(today);
+    var copiedDays = 0;
+
+    for (
+      var date = first;
+      !date.isAfter(last);
+      date = date.add(const Duration(days: 1))
+    ) {
+      final sourceSlots =
+          currentVersion.weeklySlots['${date.weekday}'] ?? const [];
+
+      final existingSlots = slotsFor(date);
+
+      final copiedSlots = _copySlotsPreservingMatchingIds(
+        sourceSlots,
+        existingSlots,
+      );
+
+      dayOverrides[dateKey(date)] = copiedSlots;
+      _pruneDayRecords(dateKey(date), copiedSlots);
+      copiedDays++;
+    }
+
+    await _persist();
+    notifyListeners();
+
+    return copiedDays;
+  }
+
+  /// Copies the actual schedule of [sourceDate] to one previous destination.
+  ///
+  /// This includes a source date's hand-edited override, if one exists.
+  Future<void> copyTimetableFromDate(
+    DateTime sourceDate,
+    DateTime destinationDate,
+  ) async {
+    final source = dateOnly(sourceDate);
+    final destination = dateOnly(destinationDate);
+    final today = dateOnly(DateTime.now());
+
+    if (!destination.isBefore(today)) {
+      throw ArgumentError('Destination must be a previous date.');
+    }
+
+    if (dateKey(source) == dateKey(destination)) {
+      throw ArgumentError('Source and destination dates must be different.');
+    }
+
+    final sourceSlots = slotsFor(source);
+    final destinationSlots = slotsFor(destination);
+
+    final copiedSlots = _copySlotsPreservingMatchingIds(
+      sourceSlots,
+      destinationSlots,
+    );
+
+    dayOverrides[dateKey(destination)] = copiedSlots;
+    _pruneDayRecords(dateKey(destination), copiedSlots);
+
+    await _persist();
+    notifyListeners();
+  }
+
+  /// Keeps destination slot IDs when subject and time already match.
+  ///
+  /// This is important because attendance is linked using date + slot ID.
+  /// New slots retain the source slot ID.
+  List<LectureSlot> _copySlotsPreservingMatchingIds(
+    List<LectureSlot> sourceSlots,
+    List<LectureSlot> destinationSlots,
+  ) {
+    final available = [...destinationSlots];
+    final result = <LectureSlot>[];
+
+    for (final source in sourceSlots) {
+      final matchIndex = available.indexWhere(
+        (existing) =>
+            existing.subjectId == source.subjectId &&
+            existing.startMinute == source.startMinute &&
+            existing.endMinute == source.endMinute,
+      );
+
+      if (matchIndex >= 0) {
+        final match = available.removeAt(matchIndex);
+        result.add(match);
+      } else {
+        result.add(source);
+      }
+    }
+
+    result.sort(_compareSlots);
+    return List<LectureSlot>.unmodifiable(result);
+  }
+
+  DayScheduleImpact copyCurrentTimetableImpact(DateTime start, DateTime end) {
+    final today = dateOnly(DateTime.now());
+    var first = dateOnly(start);
+    var last = dateOnly(end);
+
+    if (first.isAfter(last)) {
+      final temp = first;
+      first = last;
+      last = temp;
+    }
+
+    if (!last.isBefore(today)) {
+      throw ArgumentError('Select dates before today.');
+    }
+
+    if (timetableVersions.isEmpty) {
+      return const DayScheduleImpact();
+    }
+
+    final currentVersion = versionFor(today);
+    var attendanceCount = 0;
+    var dutyCount = 0;
+    var coverageCount = 0;
+
+    for (
+      var date = first;
+      !date.isAfter(last);
+      date = date.add(const Duration(days: 1))
+    ) {
+      final sourceSlots =
+          currentVersion.weeklySlots['${date.weekday}'] ?? const [];
+
+      final copiedSlots = _copySlotsPreservingMatchingIds(
+        sourceSlots,
+        slotsFor(date),
+      );
+
+      final impact = _impactFor(date, copiedSlots);
+      attendanceCount += impact.attendance;
+      dutyCount += impact.dutyLeaves;
+      coverageCount += impact.coverages;
+    }
+
+    return DayScheduleImpact(
+      attendance: attendanceCount,
+      dutyLeaves: dutyCount,
+      coverages: coverageCount,
+    );
+  }
+
+  DayScheduleImpact copyTimetableFromDateImpact(
+    DateTime sourceDate,
+    DateTime destinationDate,
+  ) {
+    final source = dateOnly(sourceDate);
+    final destination = dateOnly(destinationDate);
+    final today = dateOnly(DateTime.now());
+
+    if (!destination.isBefore(today)) {
+      throw ArgumentError('Destination must be a previous date.');
+    }
+
+    if (dateKey(source) == dateKey(destination)) {
+      throw ArgumentError('Source and destination dates must be different.');
+    }
+
+    final copiedSlots = _copySlotsPreservingMatchingIds(
+      slotsFor(source),
+      slotsFor(destination),
+    );
+
+    return _impactFor(destination, copiedSlots);
+  }
+
   DayScheduleImpact _impactFor(DateTime date, List<LectureSlot> resulting) {
     final key = dateKey(date);
     final byId = {for (final slot in resulting) slot.id: slot};
@@ -1531,6 +1721,16 @@ class AppController extends ChangeNotifier {
     await _persist();
     notifyListeners();
   }
+}
+
+class TimetableCopyResult {
+  final int copiedDays;
+  final int copiedSlots;
+
+  const TimetableCopyResult({
+    required this.copiedDays,
+    required this.copiedSlots,
+  });
 }
 
 @immutable

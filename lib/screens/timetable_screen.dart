@@ -13,6 +13,24 @@ class TimetableScreen extends StatefulWidget {
   State<TimetableScreen> createState() => _TimetableScreenState();
 }
 
+enum _TimetableCopyMode { currentWeekly, fromDate }
+
+class _TimetableCopyRequest {
+  const _TimetableCopyRequest({
+    required this.mode,
+    required this.start,
+    required this.end,
+    required this.source,
+    required this.destination,
+  });
+
+  final _TimetableCopyMode mode;
+  final DateTime start;
+  final DateTime end;
+  final DateTime source;
+  final DateTime destination;
+}
+
 class _TimetableScreenState extends State<TimetableScreen> {
   late DateTime effectiveFrom;
   int day = DateTime.monday;
@@ -42,6 +60,267 @@ class _TimetableScreenState extends State<TimetableScreen> {
     setState(() {
       day = value;
     });
+  }
+
+  Future<void> _showTimetableCopyDialog() async {
+    final today = dateOnly(DateTime.now());
+    final yesterday = today.subtract(const Duration(days: 1));
+
+    final request = await showDialog<_TimetableCopyRequest>(
+      context: context,
+      builder: (ctx) {
+        var mode = _TimetableCopyMode.currentWeekly;
+        var start = today.subtract(const Duration(days: 7));
+        var end = yesterday;
+        var source = yesterday;
+        var destination = today.subtract(const Duration(days: 2));
+
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> pickDate({
+              required DateTime initial,
+              required DateTime lastDate,
+              required ValueChanged<DateTime> onPicked,
+            }) async {
+              final picked = await showDatePicker(
+                context: ctx,
+                initialDate: initial.isAfter(lastDate) ? lastDate : initial,
+                firstDate: DateTime(1900),
+                lastDate: lastDate,
+              );
+
+              if (picked != null) {
+                setDialogState(() => onPicked(dateOnly(picked)));
+              }
+            }
+
+            final valid =
+                mode == _TimetableCopyMode.currentWeekly ||
+                dateKey(source) != dateKey(destination);
+
+            return AlertDialog(
+              title: const Text('Copy timetable to past dates'),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RadioListTile<_TimetableCopyMode>(
+                    contentPadding: EdgeInsets.zero,
+                    value: _TimetableCopyMode.currentWeekly,
+                    groupValue: mode,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => mode = value);
+                      }
+                    },
+                    title: const Text('Current weekly timetable'),
+                    subtitle: const Text(
+                      'Apply each weekday’s current schedule to a past date range.',
+                    ),
+                  ),
+                  RadioListTile<_TimetableCopyMode>(
+                    contentPadding: EdgeInsets.zero,
+                    value: _TimetableCopyMode.fromDate,
+                    groupValue: mode,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => mode = value);
+                      }
+                    },
+                    title: const Text('Copy from a specific date'),
+                    subtitle: const Text(
+                      'Copy that date’s actual schedule, including its customization.',
+                    ),
+                  ),
+                  const Divider(height: 20),
+                  if (mode == _TimetableCopyMode.currentWeekly) ...[
+                    const Text(
+                      'Destination range',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('From'),
+                      subtitle: Text(_prettyDate(dateKey(start))),
+                      trailing: const Icon(Icons.calendar_month_outlined),
+                      onTap: () => pickDate(
+                        initial: start,
+                        lastDate: yesterday,
+                        onPicked: (value) => start = value,
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('To'),
+                      subtitle: Text(_prettyDate(dateKey(end))),
+                      trailing: const Icon(Icons.calendar_month_outlined),
+                      onTap: () => pickDate(
+                        initial: end,
+                        lastDate: yesterday,
+                        onPicked: (value) => end = value,
+                      ),
+                    ),
+                  ] else ...[
+                    const Text(
+                      'Source date',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Copy schedule from'),
+                      subtitle: Text(_prettyDate(dateKey(source))),
+                      trailing: const Icon(Icons.calendar_month_outlined),
+                      onTap: () => pickDate(
+                        initial: source,
+                        lastDate: today,
+                        onPicked: (value) => source = value,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Destination date',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Apply schedule to'),
+                      subtitle: Text(_prettyDate(dateKey(destination))),
+                      trailing: const Icon(Icons.calendar_month_outlined),
+                      onTap: () => pickDate(
+                        initial: destination,
+                        lastDate: yesterday,
+                        onPicked: (value) => destination = value,
+                      ),
+                    ),
+                    if (!valid)
+                      const Text(
+                        'Source and destination must be different dates.',
+                        style: TextStyle(
+                          color: AppColors.absentText,
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: valid
+                      ? () => Navigator.pop(
+                          ctx,
+                          _TimetableCopyRequest(
+                            mode: mode,
+                            start: start,
+                            end: end,
+                            source: source,
+                            destination: destination,
+                          ),
+                        )
+                      : null,
+                  child: const Text('Review'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || request == null) return;
+
+    final isWeekly = request.mode == _TimetableCopyMode.currentWeekly;
+
+    final first = request.start.isBefore(request.end)
+        ? request.start
+        : request.end;
+    final last = request.start.isBefore(request.end)
+        ? request.end
+        : request.start;
+
+    final impact = isWeekly
+        ? app.copyCurrentTimetableImpact(first, last)
+        : app.copyTimetableFromDateImpact(request.source, request.destination);
+
+    final overwrittenOverrides = isWeekly
+        ? app.dayOverrides.keys.where((key) {
+            final date = DateTime.parse(key);
+            return !date.isBefore(first) && !date.isAfter(last);
+          }).length
+        : (app.hasDayOverride(request.destination) ? 1 : 0);
+
+    final confirmed = await _confirmTimetableCopy(
+      impact: impact,
+      overwrittenOverrides: overwrittenOverrides,
+      dayCount: isWeekly ? last.difference(first).inDays + 1 : 1,
+    );
+
+    if (!mounted || confirmed != true) return;
+
+    if (isWeekly) {
+      await app.copyCurrentTimetableToDates(first, last);
+    } else {
+      await app.copyTimetableFromDate(request.source, request.destination);
+    }
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            isWeekly
+                ? 'Timetable copied to ${last.difference(first).inDays + 1} past dates.'
+                : 'Timetable copied to ${_prettyDate(dateKey(request.destination))}.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<bool?> _confirmTimetableCopy({
+    required DayScheduleImpact impact,
+    required int overwrittenOverrides,
+    required int dayCount,
+  }) {
+    final parts = <String>[
+      if (impact.attendance > 0) '${impact.attendance} attendance record(s)',
+      if (impact.dutyLeaves > 0) '${impact.dutyLeaves} duty leave(s)',
+      if (impact.coverages > 0) '${impact.coverages} syllabus log(s)',
+    ];
+
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm timetable copy'),
+        content: Text(
+          'The schedule will be replaced on $dayCount past date(s).'
+          '${overwrittenOverrides > 0 ? '\n\n$overwrittenOverrides customized day schedule(s) will be overwritten.' : ''}'
+          '${parts.isNotEmpty ? '\n\nThe following records no longer match and will be removed:\n• ${parts.join('\n• ')}' : ''}'
+          '\n\nRecords that still match their subject and slot will be preserved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: impact.isEmpty
+                  ? AppColors.primary
+                  : AppColors.absentText,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Copy timetable'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -173,6 +452,17 @@ class _TimetableScreenState extends State<TimetableScreen> {
           'Timetable',
           subtitle:
               'The repeating weekly pattern. Changes apply from today onward.',
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: _showTimetableCopyDialog,
+          icon: const Icon(Icons.history_outlined),
+          label: const Text('Copy timetable to past dates'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          ),
         ),
         const SizedBox(height: 16),
         SizedBox(
