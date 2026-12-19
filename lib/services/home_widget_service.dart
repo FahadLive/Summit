@@ -76,6 +76,9 @@ Future<void> summitWidgetCallback(Uri? uri) async {
   WidgetsFlutterBinding.ensureInitialized();
   final app = AppController(LocalStore());
   await app.initialize();
+  // Never modify data that could not be loaded (corrupt or from a newer
+  // version); the app's recovery screen handles that when opened normally.
+  if (app.loadFailure != null) return;
 
   final date = DateTime.parse(dateText);
   LectureSlot? slot;

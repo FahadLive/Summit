@@ -5,13 +5,124 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
+import '../data/backup_service.dart';
 import '../data/local_store.dart';
+import '../data/state_migrations.dart';
 import '../models/app_models.dart';
+import '../services/app_version.dart';
+
+enum LoadFailureKind {
+  corrupt,
+  migrationFailed,
+  newerVersion,
+  backupsFound,
+  unexpected,
+}
+
+class LoadFailure {
+  const LoadFailure({
+    required this.kind,
+    required this.message,
+    this.raw,
+    this.foundSchema,
+    this.supportedSchema = currentSchemaVersion,
+    this.backupCandidate,
+  });
+  final LoadFailureKind kind;
+  final String message;
+  final String? raw;
+  final int? foundSchema;
+  final int supportedSchema;
+  final BackupCandidate? backupCandidate;
+}
+
+class UpdateNotice {
+  const UpdateNotice({
+    required this.fromVersion,
+    required this.toVersion,
+    required this.createdAt,
+    required this.backupSaved,
+    this.backupFile,
+    this.backupLocation,
+  });
+  final String fromVersion;
+  final String toVersion;
+  final String createdAt;
+  final bool backupSaved;
+  final String? backupFile;
+  final String? backupLocation;
+
+  Map<String, dynamic> toJson() => {
+    'fromVersion': fromVersion,
+    'toVersion': toVersion,
+    'createdAt': createdAt,
+    'backupSaved': backupSaved,
+    'backupFile': backupFile,
+    'backupLocation': backupLocation,
+  };
+
+  static UpdateNotice? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final from = json['fromVersion']?.toString();
+    final to = json['toVersion']?.toString();
+    if (from == null || to == null) return null;
+    return UpdateNotice(
+      fromVersion: from,
+      toVersion: to,
+      createdAt:
+          json['createdAt']?.toString() ??
+          DateTime.now().toUtc().toIso8601String(),
+      backupSaved: json['backupSaved'] == true,
+      backupFile: json['backupFile']?.toString(),
+      backupLocation: json['backupLocation']?.toString(),
+    );
+  }
+}
+
+class _ParsedState {
+  const _ParsedState({
+    required this.goal,
+    required this.subjects,
+    required this.timetableVersions,
+    required this.dayOverrides,
+    required this.attendance,
+    required this.dutyLeaves,
+    required this.dutyTags,
+    required this.reminderEnabled,
+    required this.syllabusEnabled,
+    required this.syllabusCourses,
+    required this.classCoverages,
+  });
+  final double goal;
+  final List<Subject> subjects;
+  final List<TimetableVersion> timetableVersions;
+  final Map<String, List<LectureSlot>> dayOverrides;
+  final Map<String, AttendanceEntry> attendance;
+  final List<DutyLeave> dutyLeaves;
+  final List<String> dutyTags;
+  final Map<String, bool> reminderEnabled;
+  final bool syllabusEnabled;
+  final List<SyllabusCourse> syllabusCourses;
+  final List<ClassCoverage> classCoverages;
+}
 
 class AppController extends ChangeNotifier {
-  AppController(this._store);
+  AppController(this._store, {AppVersionProvider? versionProvider})
+    : _versionProvider = versionProvider ?? readPlatformAppVersion;
+
   final LocalStore _store;
+  final AppVersionProvider _versionProvider;
   bool loading = true;
+  LoadFailure? loadFailure;
+  UpdateNotice? updateNotice;
+  bool _blockWrites = false;
+  AppVersionInfo? _cachedVersionInfo;
+  bool _versionLoaded = false;
+  BackupService? _listenedBackup;
+  VoidCallback? _backupListener;
+
+  BackupService? get backupService => _store.backupService;
+
   double goal = AppConfig.defaultGoal;
   List<Subject> subjects = [];
   List<TimetableVersion> timetableVersions = [];
@@ -34,83 +145,399 @@ class AppController extends ChangeNotifier {
   /// Re-reads saved data, e.g. after the widget changed attendance.
   Future<void> reload() => initialize();
 
+  Future<AppVersionInfo?> _resolveVersionInfo() async {
+    if (_versionLoaded) return _cachedVersionInfo;
+    _versionLoaded = true;
+    try {
+      _cachedVersionInfo = await _versionProvider();
+    } catch (error) {
+      debugPrint('Could not read app version: $error');
+      _cachedVersionInfo = null;
+    }
+    return _cachedVersionInfo;
+  }
+
+  void _onBackupChanged() {
+    if (!loading && loadFailure == null) notifyListeners();
+  }
+
+  void _attachBackupListener(BackupService? backup) {
+    if (backup == null || identical(_listenedBackup, backup)) return;
+    if (_listenedBackup != null && _backupListener != null) {
+      _listenedBackup!.removeListener(_backupListener!);
+    }
+    _backupListener = _onBackupChanged;
+    _listenedBackup = backup;
+    backup.addListener(_backupListener!);
+  }
+
+  @override
+  void dispose() {
+    if (_listenedBackup != null && _backupListener != null) {
+      _listenedBackup!.removeListener(_backupListener!);
+    }
+    super.dispose();
+  }
+
+  void _blockFailure(
+    LoadFailureKind kind,
+    String message, {
+    String? raw,
+    int? foundSchema,
+    BackupCandidate? candidate,
+  }) {
+    _blockWrites = true;
+    loadFailure = LoadFailure(
+      kind: kind,
+      message: message,
+      raw: raw,
+      foundSchema: foundSchema,
+      backupCandidate: candidate,
+    );
+  }
+
   Future<void> initialize() async {
-    final data = await _store.load();
-    if (data == null) {
-      subjects = [
-        for (var i = 0; i < AppConfig.defaultSubjects.length; i++)
-          Subject(id: 'subject_$i', name: AppConfig.defaultSubjects[i]),
-      ];
-      timetableVersions = [
+    loadFailure = null;
+    updateNotice = null;
+    _blockWrites = false;
+    try {
+      await _initialize();
+    } catch (error, stack) {
+      debugPrint('Summit initialize failed: $error\n$stack');
+      _blockFailure(
+        LoadFailureKind.unexpected,
+        'Summit could not load its saved data: $error',
+      );
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _initialize() async {
+    final backup = await _store.ensureBackupService();
+    if (backup != null) await backup.refresh();
+
+    final versionInfo = await _resolveVersionInfo();
+    final currentVersionId = versionInfo?.id;
+    final previousVersionId = await _store.getLastSeenVersion();
+    final versionChanged =
+        currentVersionId != null &&
+        previousVersionId != null &&
+        previousVersionId != currentVersionId;
+
+    // A notice saved by an earlier run (or by the widget background engine)
+    // is shown again until the user dismisses it.
+    updateNotice = UpdateNotice.fromJson(
+      await _store.getPendingUpdateNotice(),
+    );
+
+    final raw = await _store.loadRaw();
+    if (raw == null) {
+      BackupCandidate? candidate;
+      if (backup != null) candidate = await backup.latestCandidate();
+      if (candidate != null) {
+        _blockFailure(
+          LoadFailureKind.backupsFound,
+          'No active data was found, but Summit found a backup.',
+          candidate: candidate,
+        );
+        return;
+      }
+      _seedDefaults();
+      await _loadBundledSyllabusIfEmpty();
+      _blockWrites = false;
+      await _persist();
+      if (versionInfo != null) {
+        await _store.setLastSeenVersion(versionInfo.id);
+      }
+      _attachBackupListener(backup);
+      return;
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      await _preserveUnreadableRaw(
+        raw,
+        reason: versionChanged ? 'pre-update' : 'corrupt-data',
+      );
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        'Saved data is not valid JSON. Summit has not changed anything.',
+        raw: raw,
+      );
+      return;
+    }
+    if (decoded is! Map) {
+      await _preserveUnreadableRaw(
+        raw,
+        reason: versionChanged ? 'pre-update' : 'corrupt-data',
+      );
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        'Saved data is not a JSON object. Summit has not changed anything.',
+        raw: raw,
+      );
+      return;
+    }
+    final rawMap = Map<String, dynamic>.from(decoded);
+    final int originalSchema;
+    try {
+      originalSchema = schemaVersionOf(rawMap);
+    } on StateCorruptException catch (error) {
+      await _preserveUnreadableRaw(raw, reason: 'corrupt-data');
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        '${error.message} Summit has not changed anything.',
+        raw: raw,
+      );
+      return;
+    }
+    if (originalSchema > currentSchemaVersion) {
+      _blockFailure(
+        LoadFailureKind.newerVersion,
+        SchemaTooNewException(
+          originalSchema,
+          currentSchemaVersion,
+        ).toString(),
+        raw: raw,
+        foundSchema: originalSchema,
+      );
+      return;
+    }
+    if (originalSchema < 1) {
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        'Invalid format version in saved data ($originalSchema). '
+        'Summit has not changed anything.',
+        raw: raw,
+      );
+      return;
+    }
+
+    final needsMigration = originalSchema < currentSchemaVersion;
+    final needsSafetySnapshot = needsMigration || versionChanged;
+    if (needsSafetySnapshot) {
+      final reason = versionChanged ? 'pre-update' : 'pre-migration';
+      // Keep a copy inside SharedPreferences first: this works even when the
+      // backup folder channel is unavailable (e.g. widget background engine).
+      await _store.saveRecoverySlot(raw: raw, reason: reason);
+      BackupWriteResult? snapshot;
+      if (backup != null) {
+        final fileName = versionChanged
+            ? backup.preUpdateFileName(fromVersion: previousVersionId)
+            : backup.preMigrationFileName(fromSchema: originalSchema);
+        snapshot = await backup.writeSnapshot(
+          fileName: fileName,
+          data: rawMap,
+          schemaVersion: originalSchema,
+          reason: reason,
+        );
+      }
+      if (versionChanged) {
+        updateNotice = UpdateNotice(
+          fromVersion: previousVersionId,
+          toVersion: currentVersionId,
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+          backupSaved: snapshot != null,
+          backupFile: snapshot?.fileName,
+          backupLocation: snapshot?.location ?? backup?.locationLabel,
+        );
+        await _store.setPendingUpdateNotice(updateNotice!.toJson());
+      }
+    }
+
+    final Map<String, dynamic> migrated;
+    try {
+      migrated = migrateState(rawMap);
+    } on SchemaTooNewException catch (error) {
+      _blockFailure(
+        LoadFailureKind.newerVersion,
+        error.toString(),
+        raw: raw,
+        foundSchema: error.found,
+      );
+      return;
+    } on StateMigrationException catch (error) {
+      _blockFailure(
+        LoadFailureKind.migrationFailed,
+        'Summit could not safely upgrade saved data from format '
+        '${error.fromVersion}. Nothing was overwritten.',
+        raw: raw,
+        foundSchema: originalSchema,
+      );
+      return;
+    } on StateCorruptException catch (error) {
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        '${error.message} Summit has not changed anything.',
+        raw: raw,
+      );
+      return;
+    }
+
+    final _ParsedState parsed;
+    try {
+      parsed = _parseStateData(migrated);
+    } catch (error) {
+      _blockFailure(
+        LoadFailureKind.corrupt,
+        'Saved data has an unexpected shape: $error. '
+        'Nothing was overwritten.',
+        raw: raw,
+      );
+      return;
+    }
+    _applyState(parsed);
+    _blockWrites = false;
+    final seededSyllabus = await _loadBundledSyllabusIfEmpty();
+    if (versionInfo != null) {
+      await _store.setLastSeenVersion(versionInfo.id);
+    }
+    if (needsMigration || versionChanged || seededSyllabus) {
+      await _persist();
+    }
+    _attachBackupListener(backup);
+  }
+
+  Future<void> _preserveUnreadableRaw(
+    String raw, {
+    required String reason,
+  }) async {
+    await _store.saveRecoverySlot(raw: raw, reason: reason);
+    final backup = await _store.ensureBackupService();
+    if (backup != null) {
+      await backup.writeRawRecovery(
+        backup.rawRecoveryFileName(reason: reason),
+        raw,
+      );
+    }
+  }
+
+  Future<bool> _loadBundledSyllabusIfEmpty() async {
+    if (syllabusCourses.isNotEmpty) return false;
+    try {
+      final bundled = await rootBundle.loadString('assets/s6_syllabus.json');
+      _mergeSyllabusJson(jsonDecode(bundled) as Map<String, dynamic>);
+      return syllabusCourses.isNotEmpty;
+    } catch (_) {
+      /* The app remains usable if the optional syllabus seed is unavailable. */
+      return false;
+    }
+  }
+
+  void _seedDefaults() {
+    goal = AppConfig.defaultGoal;
+    subjects = [
+      for (var i = 0; i < AppConfig.defaultSubjects.length; i++)
+        Subject(id: 'subject_$i', name: AppConfig.defaultSubjects[i]),
+    ];
+    timetableVersions = [
+      TimetableVersion(
+        effectiveFrom: dateKey(dateOnly(DateTime.now())),
+        weeklySlots: createDefaultWeeklySlots(subjects),
+        subjectNames: {for (final s in subjects) s.id: s.name},
+      ),
+    ];
+    dayOverrides = {};
+    attendance = {};
+    dutyLeaves = [];
+    dutyTags = List<String>.from(AppConfig.defaultTags);
+    reminderEnabled = {'12:45': true, '17:00': true, '21:30': true};
+    syllabusEnabled = true;
+    syllabusCourses = [];
+    classCoverages = [];
+  }
+
+  _ParsedState _parseStateData(Map<String, dynamic> data) {
+    final parsedGoal = (data['goal'] as num?)?.toDouble() ?? AppConfig.defaultGoal;
+    var parsedSubjects = (data['subjects'] as List? ?? [])
+        .map((e) => Subject.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    var parsedVersions = (data['versions'] as List? ?? [])
+        .map((e) => TimetableVersion.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final parsedOverrides = <String, List<LectureSlot>>{};
+    final overrides = data['dayOverrides'];
+    if (overrides is Map) {
+      for (final entry in overrides.entries) {
+        parsedOverrides[entry.key.toString()] = [
+          for (final raw in (entry.value as List? ?? const []))
+            LectureSlot.fromJson(Map<String, dynamic>.from(raw as Map)),
+        ];
+      }
+    }
+    final parsedAttendance = {
+      for (final e in (data['attendance'] as List? ?? []).map(
+        (e) => AttendanceEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+      ))
+        e.id: e,
+    };
+    final parsedDutyLeaves = (data['dutyLeaves'] as List? ?? [])
+        .map((e) => DutyLeave.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final parsedDutyTags = data['dutyTags'] == null
+        ? List<String>.from(AppConfig.defaultTags)
+        : List<String>.from(data['dutyTags'] as List);
+    final parsedReminder = data['reminderEnabled'] == null
+        ? <String, bool>{'12:45': true, '17:00': true, '21:30': true}
+        : Map<String, bool>.from(data['reminderEnabled'] as Map);
+    final parsedSyllabusEnabled = data['syllabusEnabled'] as bool? ?? true;
+    final parsedCourses = (data['syllabusCourses'] as List? ?? const [])
+        .map(
+          (e) => SyllabusCourse.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+    final parsedCoverages = (data['classCoverages'] as List? ?? const [])
+        .map(
+          (e) => ClassCoverage.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+    if (parsedSubjects.isEmpty) {
+      parsedSubjects = [Subject(id: 'subject_0', name: 'New subject')];
+    }
+    if (parsedVersions.isEmpty) {
+      parsedVersions = [
         TimetableVersion(
           effectiveFrom: dateKey(dateOnly(DateTime.now())),
-          weeklySlots: createDefaultWeeklySlots(subjects),
-          subjectNames: {for (final s in subjects) s.id: s.name},
+          weeklySlots: createDefaultWeeklySlots(parsedSubjects),
+          subjectNames: {for (final s in parsedSubjects) s.id: s.name},
         ),
       ];
-    } else {
-      goal = (data['goal'] as num?)?.toDouble() ?? AppConfig.defaultGoal;
-      subjects = (data['subjects'] as List? ?? [])
-          .map((e) => Subject.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      timetableVersions = (data['versions'] as List? ?? [])
-          .map((e) => TimetableVersion.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      final overrides = data['dayOverrides'];
-      if (overrides is Map) {
-        dayOverrides = {
-          for (final entry in overrides.entries)
-            entry.key.toString(): [
-              for (final raw in (entry.value as List? ?? const []))
-                LectureSlot.fromJson(Map<String, dynamic>.from(raw as Map)),
-            ],
-        };
-      }
-      attendance = {
-        for (final e in (data['attendance'] as List? ?? []).map(
-          (e) => AttendanceEntry.fromJson(Map<String, dynamic>.from(e)),
-        ))
-          e.id: e,
-      };
-      dutyLeaves = (data['dutyLeaves'] as List? ?? [])
-          .map((e) => DutyLeave.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      dutyTags = List<String>.from(data['dutyTags'] ?? AppConfig.defaultTags);
-      reminderEnabled = Map<String, bool>.from(
-        data['reminderEnabled'] ?? reminderEnabled,
-      );
-      syllabusEnabled = data['syllabusEnabled'] as bool? ?? true;
-      syllabusCourses = (data['syllabusCourses'] as List? ?? const [])
-          .map((e) => SyllabusCourse.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      classCoverages = (data['classCoverages'] as List? ?? const [])
-          .map((e) => ClassCoverage.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      if (subjects.isEmpty)
-        subjects = [Subject(id: 'subject_0', name: 'New subject')];
-      if (timetableVersions.isEmpty)
-        timetableVersions = [
-          TimetableVersion(
-            effectiveFrom: dateKey(dateOnly(DateTime.now())),
-            weeklySlots: createDefaultWeeklySlots(subjects),
-            subjectNames: {for (final s in subjects) s.id: s.name},
-          ),
-        ];
     }
-    if (syllabusCourses.isEmpty) {
-      try {
-        final bundled = await rootBundle.loadString('assets/s6_syllabus.json');
-        _mergeSyllabusJson(jsonDecode(bundled) as Map<String, dynamic>);
-      } catch (_) {
-        /* The app remains usable if the optional syllabus seed is unavailable. */
-      }
-    }
-    loading = false;
-    await _persist();
-    notifyListeners();
+    return _ParsedState(
+      goal: parsedGoal,
+      subjects: parsedSubjects,
+      timetableVersions: parsedVersions,
+      dayOverrides: parsedOverrides,
+      attendance: parsedAttendance,
+      dutyLeaves: parsedDutyLeaves,
+      dutyTags: parsedDutyTags,
+      reminderEnabled: parsedReminder,
+      syllabusEnabled: parsedSyllabusEnabled,
+      syllabusCourses: parsedCourses,
+      classCoverages: parsedCoverages,
+    );
+  }
+
+  void _applyState(_ParsedState state) {
+    goal = state.goal;
+    subjects = state.subjects;
+    timetableVersions = state.timetableVersions;
+    dayOverrides = state.dayOverrides;
+    attendance = state.attendance;
+    dutyLeaves = state.dutyLeaves;
+    dutyTags = state.dutyTags;
+    reminderEnabled = state.reminderEnabled;
+    syllabusEnabled = state.syllabusEnabled;
+    syllabusCourses = state.syllabusCourses;
+    classCoverages = state.classCoverages;
   }
 
   Map<String, dynamic> _toJson() => {
+    'schemaVersion': currentSchemaVersion,
     'goal': goal,
     'subjects': subjects.map((e) => e.toJson()).toList(),
     'versions': timetableVersions.map((e) => e.toJson()).toList(),
@@ -126,7 +553,189 @@ class AppController extends ChangeNotifier {
     'syllabusCourses': syllabusCourses.map((e) => e.toJson()).toList(),
     'classCoverages': classCoverages.map((e) => e.toJson()).toList(),
   };
-  Future<void> _persist() => _store.save(_toJson());
+
+  Future<void> _persist() async {
+    if (_blockWrites) return;
+    await _store.save(_toJson());
+  }
+
+  // Backup, restore and update safety ---------------------------------------
+
+  /// Encodes the current state in the backup envelope, for sharing manually.
+  String exportBackupJson({String reason = 'manual'}) {
+    final data = _toJson();
+    final version = _cachedVersionInfo?.id ?? 'unknown';
+    return const JsonEncoder.withIndent('  ').convert({
+      'format': backupFormat,
+      'backupFormat': backupFormatVersion,
+      'schemaVersion': currentSchemaVersion,
+      'appVersion': version,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'reason': reason,
+      'data': data,
+    });
+  }
+
+  Future<BackupWriteResult?> backUpNow() async {
+    if (loadFailure != null) return null;
+    final backup = await _store.ensureBackupService();
+    if (backup == null) return null;
+    _attachBackupListener(backup);
+    return backup.writeSnapshot(
+      fileName: backup.manualFileName(),
+      data: _toJson(),
+      schemaVersion: currentSchemaVersion,
+      reason: 'manual',
+    );
+  }
+
+  Future<BackupCandidate?> latestBackupCandidate() async {
+    final backup = await _store.ensureBackupService();
+    if (backup == null) return null;
+    return backup.latestCandidate();
+  }
+
+  /// Restores the newest readable backup. Returns an error message, or null on
+  /// success.
+  Future<String?> restoreLatestBackup() async {
+    final backup = await _store.ensureBackupService();
+    if (backup == null) {
+      return 'Automatic file backups are not available on this platform.';
+    }
+    final candidate = await backup.latestCandidate();
+    if (candidate == null) {
+      return 'No readable backup was found in '
+          '${backup.locationLabel ?? 'the backup folder'}.';
+    }
+    try {
+      await restoreFromSource(candidate.source);
+      return null;
+    } on SchemaTooNewException catch (error) {
+      return error.toString();
+    } on StateCorruptException catch (error) {
+      return error.message;
+    } on StateMigrationException catch (error) {
+      return error.toString();
+    } on FormatException catch (error) {
+      return error.message;
+    } catch (error) {
+      return 'Restore failed: $error';
+    }
+  }
+
+  /// Replaces current state with the backup in [source]. Current data is
+  /// snapshotted first. Throws on invalid or incompatible backups.
+  Future<void> restoreFromSource(String source) async {
+    if (loadFailure?.kind == LoadFailureKind.newerVersion) {
+      throw SchemaTooNewException(
+        loadFailure?.foundSchema ?? currentSchemaVersion + 1,
+        currentSchemaVersion,
+      );
+    }
+    final contents = decodeBackupSource(source);
+    final parsed = _parseStateData(contents.data);
+
+    final currentRaw = await _store.loadRaw();
+    if (currentRaw != null && currentRaw.trim().isNotEmpty) {
+      await _store.saveRecoverySlot(raw: currentRaw, reason: 'pre-restore');
+      final backup = await _store.ensureBackupService();
+      if (backup != null) {
+        Map<String, dynamic>? currentMap;
+        var currentSchema = currentSchemaVersion;
+        try {
+          final decoded = jsonDecode(currentRaw);
+          if (decoded is Map) {
+            currentMap = Map<String, dynamic>.from(decoded);
+            currentSchema = schemaVersionOf(currentMap);
+          }
+        } catch (_) {}
+        if (currentMap != null) {
+          await backup.writeSnapshot(
+            fileName: backup.preRestoreFileName(),
+            data: currentMap,
+            schemaVersion: currentSchema,
+            reason: 'pre-restore',
+          );
+        } else {
+          await backup.writeRawRecovery(
+            backup.rawRecoveryFileName(reason: 'pre-restore'),
+            currentRaw,
+          );
+        }
+      }
+    }
+
+    _applyState(parsed);
+    loadFailure = null;
+    _blockWrites = false;
+    loading = false;
+    final versionInfo = await _resolveVersionInfo();
+    if (versionInfo != null) {
+      await _store.setLastSeenVersion(versionInfo.id);
+    }
+    await _persist();
+    _attachBackupListener(_store.backupService);
+    notifyListeners();
+  }
+
+  /// Starts with default data after a load problem. The unreadable or
+  /// incompatible data is preserved first. Never allowed when the data comes
+  /// from a newer app version.
+  Future<void> startFreshAfterFailure() async {
+    final failure = loadFailure;
+    if (failure?.kind == LoadFailureKind.newerVersion) return;
+    final raw = failure?.raw;
+    if (raw != null && raw.trim().isNotEmpty) {
+      final reason = 'before-fresh-start';
+      await _store.saveRecoverySlot(raw: raw, reason: reason);
+      final backup = await _store.ensureBackupService();
+      if (backup != null) {
+        Map<String, dynamic>? rawMap;
+        var schema = currentSchemaVersion;
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            rawMap = Map<String, dynamic>.from(decoded);
+            schema = schemaVersionOf(rawMap);
+          }
+        } catch (_) {}
+        if (rawMap != null &&
+            schema >= 1 &&
+            schema <= currentSchemaVersion) {
+          await backup.writeSnapshot(
+            fileName: backup.recoverySnapshotFileName(reason: reason),
+            data: rawMap,
+            schemaVersion: schema,
+            reason: reason,
+          );
+        } else {
+          await backup.writeRawRecovery(
+            backup.rawRecoveryFileName(reason: reason),
+            raw,
+          );
+        }
+      }
+    }
+    _seedDefaults();
+    await _loadBundledSyllabusIfEmpty();
+    loadFailure = null;
+    _blockWrites = false;
+    loading = false;
+    final versionInfo = await _resolveVersionInfo();
+    if (versionInfo != null) {
+      await _store.setLastSeenVersion(versionInfo.id);
+    }
+    await _persist();
+    _attachBackupListener(_store.backupService);
+    notifyListeners();
+  }
+
+  Future<void> dismissUpdateNotice() async {
+    if (updateNotice == null) return;
+    updateNotice = null;
+    await _store.clearPendingUpdateNotice();
+    notifyListeners();
+  }
 
   String newId(String prefix) =>
       '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(9999)}';

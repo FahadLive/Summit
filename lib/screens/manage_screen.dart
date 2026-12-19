@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
+import '../widgets/backup_actions.dart';
 import '../widgets/common.dart';
 import '../widgets/syllabus_management.dart';
 import '../services/notification_service.dart';
@@ -26,12 +27,47 @@ class ManageScreen extends StatelessWidget {
   final AppController app;
   final NotificationService notifications;
 
-  void _message(BuildContext context, String message) {
+  void _message(BuildContext context, String message, {bool error = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: error ? AppColors.absentText : null,
+        ),
       );
+  }
+
+  Future<void> _backUpNow(BuildContext context) async {
+    final result = await app.backUpNow();
+    if (!context.mounted) return;
+    final backup = app.backupService;
+    if (result != null) {
+      _message(
+        context,
+        'Backup saved to ${backup?.locationLabel ?? result.location}',
+      );
+    } else {
+      final error = backup?.lastBackupError;
+      _message(
+        context,
+        error == null
+            ? 'File backups are not available on this platform. Use Share a copy.'
+            : 'Backup failed: $error',
+        error: true,
+      );
+    }
+  }
+
+  Future<void> _shareBackupCopy(BuildContext context) async {
+    final name = app.backupService?.manualFileName() ?? 'summit-backup.json';
+    await shareJsonText(
+      context,
+      app.exportBackupJson(),
+      name: name,
+      subject: 'Summit backup',
+    );
   }
 
   String _todayStatus() {
@@ -225,6 +261,78 @@ class ManageScreen extends StatelessWidget {
             const Text(
               'Sent only when a class day still has unmarked attendance.',
               style: TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      SurfaceCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Backup & restore',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Automatic JSON backups keep your data safe across updates, '
+              'resets and reinstalls. A daily copy is kept for the last 30 days.',
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+            const SizedBox(height: 10),
+            if (app.backupService == null)
+              const Text(
+                'File backups are not available here. Share a copy to save one '
+                'somewhere else.',
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              )
+            else ...[
+              Text(
+                'Folder: ${app.backupService!.locationLabel ?? 'Documents/Summit/Backups'}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'Last backup: ${formatBackupTime(app.backupService!.lastBackupAt)}',
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+              if (app.backupService!.lastBackupError != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Last backup failed: ${app.backupService!.lastBackupError}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.absentText,
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (app.backupService != null)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _backUpNow(context),
+                    icon: const Icon(Icons.backup_outlined, size: 18),
+                    label: const Text('Back up now'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _shareBackupCopy(context),
+                  icon: const Icon(Icons.ios_share, size: 18),
+                  label: const Text('Share a copy'),
+                ),
+                TextButton.icon(
+                  onPressed: () => pickAndRestoreBackup(context, app),
+                  icon: const Icon(Icons.restore, size: 18),
+                  label: const Text('Restore from backup'),
+                ),
+              ],
             ),
           ],
         ),

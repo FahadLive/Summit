@@ -67,7 +67,22 @@ Summit is currently a local-only application. Your attendance and timetable data
 
 There is no account or cloud synchronization required.
 
-**Note:** Uninstalling the application or clearing its app data may remove locally stored information. Keep an external backup of important records.
+### Backups & data safety
+
+- **Automatic JSON backups** are written whenever your data changes:
+  - `summit-latest.json` is always the newest copy.
+  - One daily snapshot (`summit-YYYY-MM-DD.json`) is kept for the last 30 days.
+  - Safety copies before an app update, data migration, restore or fresh start are kept permanently and never auto-deleted.
+- **Backup location:**
+  - **Android 10+:** `Documents/Summit/Backups` in shared storage (visible in any file manager, kept after uninstall, no storage permission needed).
+  - **iOS:** Files app → On My iPhone → Summit → Backups.
+  - **Desktop:** `Documents/Summit/Backups` in your user folder.
+- **Manage → Backup & restore** shows the last backup time and folder, and lets you:
+  - **Back up now** (write a snapshot),
+  - **Share a copy** (export a JSON backup anywhere),
+  - **Restore from backup** (pick any Summit backup file).
+- **Versioned data format:** saved data carries a `schemaVersion`. Older data is upgraded through explicit migrations after a safety snapshot is written. Data from a newer version is never overwritten: Summit locks writes and asks you to update the app. Unreadable data is left untouched and can be exported or restored from backup on the recovery screen.
+- **Before updating:** on Play Store installs Summit checks for an available update and offers **Back up now** before updating. On the first launch after any version change, Summit also writes a pre-update snapshot and reminds you to save a copy.
 
 ## Built With
 
