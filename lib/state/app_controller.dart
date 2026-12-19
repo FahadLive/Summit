@@ -26,11 +26,13 @@ class AppController extends ChangeNotifier {
     '17:00': true,
     '21:30': true,
   };
-  Map<String, AttendanceStatus> dutyDateResolutions = {};
-  Map<String, AttendanceStatus> dutySubjectResolutions = {};
+
   bool syllabusEnabled = true;
   List<SyllabusCourse> syllabusCourses = [];
   List<ClassCoverage> classCoverages = [];
+
+  /// Re-reads saved data, e.g. after the widget changed attendance.
+  Future<void> reload() => initialize();
 
   Future<void> initialize() async {
     final data = await _store.load();
@@ -77,8 +79,6 @@ class AppController extends ChangeNotifier {
       reminderEnabled = Map<String, bool>.from(
         data['reminderEnabled'] ?? reminderEnabled,
       );
-      dutyDateResolutions = _readResolutions(data['dutyDateResolutions']);
-      dutySubjectResolutions = _readResolutions(data['dutySubjectResolutions']);
       syllabusEnabled = data['syllabusEnabled'] as bool? ?? true;
       syllabusCourses = (data['syllabusCourses'] as List? ?? const [])
           .map((e) => SyllabusCourse.fromJson(Map<String, dynamic>.from(e)))
@@ -122,26 +122,11 @@ class AppController extends ChangeNotifier {
     'dutyLeaves': dutyLeaves.map((e) => e.toJson()).toList(),
     'dutyTags': dutyTags,
     'reminderEnabled': reminderEnabled,
-    'dutyDateResolutions': dutyDateResolutions.map(
-      (k, v) => MapEntry(k, v.name),
-    ),
-    'dutySubjectResolutions': dutySubjectResolutions.map(
-      (k, v) => MapEntry(k, v.name),
-    ),
     'syllabusEnabled': syllabusEnabled,
     'syllabusCourses': syllabusCourses.map((e) => e.toJson()).toList(),
     'classCoverages': classCoverages.map((e) => e.toJson()).toList(),
   };
   Future<void> _persist() => _store.save(_toJson());
-  Map<String, AttendanceStatus> _readResolutions(dynamic raw) {
-    if (raw is! Map) return {};
-    return raw.map(
-      (key, value) => MapEntry(
-        key.toString(),
-        AttendanceStatus.values.firstWhere((e) => e.name == value),
-      ),
-    );
-  }
 
   String newId(String prefix) =>
       '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(9999)}';
@@ -681,6 +666,9 @@ class AppController extends ChangeNotifier {
     LectureSlot slot,
     AttendanceStatus status,
   ) async {
+    // Duty leave needs a category and event, so it is recorded via
+    // markDutyLeaveForSlot, never here.
+    if (status == AttendanceStatus.dutyLeave) return;
     final entry = AttendanceEntry(
       date: dateKey(date),
       slotId: slot.id,
@@ -688,26 +676,47 @@ class AppController extends ChangeNotifier {
       status: status,
     );
     attendance[entry.id] = entry;
-    if (status != AttendanceStatus.dutyLeave)
-      dutyLeaves = dutyLeaves
-          .where((d) => !(d.date == entry.date && d.slotId == slot.id))
-          .toList();
-    if (status == AttendanceStatus.dutyLeave &&
-        !dutyLeaves.any((d) => d.date == entry.date && d.slotId == slot.id)) {
-      dutyLeaves = [
-        ...dutyLeaves,
-        DutyLeave(
-          id: newId('duty'),
-          date: entry.date,
-          subjectId: slot.subjectId,
-          tag: dutyTags.isEmpty ? 'Other' : dutyTags.first,
-          slotId: slot.id,
-          resolvedStatus:
-              dutySubjectResolutions['${entry.date}|${slot.subjectId}'] ??
-              dutyDateResolutions[entry.date],
-        ),
-      ];
+    dutyLeaves = dutyLeaves
+        .where((d) => !(d.date == entry.date && d.slotId == slot.id))
+        .toList();
+    await _persist();
+    notifyListeners();
+  }
+
+  /// The Present/Absent decision already recorded for this event under this
+  /// subject, if any. New or renamed records inherit it.
+  AttendanceStatus? resolutionFor(String eventName, String subjectId) {
+    final name = eventName.trim().toLowerCase();
+    for (final d in dutyLeaves) {
+      if (d.subjectId == subjectId &&
+          d.eventName.trim().toLowerCase() == name &&
+          d.resolvedStatus != null) {
+        return d.resolvedStatus;
+      }
     }
+    return null;
+  }
+
+  /// Sets the decision for one program under one subject. It applies to every
+  /// date recorded for that program. Pass null to mark it pending again.
+  Future<void> resolveDutyEvent(
+    String eventName,
+    String subjectId,
+    AttendanceStatus? status,
+  ) async {
+    final name = eventName.trim().toLowerCase();
+    dutyLeaves = dutyLeaves
+        .map(
+          (d) =>
+              d.subjectId == subjectId &&
+                  d.eventName.trim().toLowerCase() == name
+              ? d.copyWith(
+                  resolvedStatus: status,
+                  clearResolution: status == null,
+                )
+              : d,
+        )
+        .toList();
     await _persist();
     notifyListeners();
   }
@@ -734,9 +743,7 @@ class AppController extends ChangeNotifier {
         eventName: eventName.trim(),
         reason: reason.trim(),
         slotId: slot.id,
-        resolvedStatus:
-            dutySubjectResolutions['$key|${slot.subjectId}'] ??
-            dutyDateResolutions[key],
+        resolvedStatus: resolutionFor(eventName, slot.subjectId),
       ),
     ];
     attendance['$key|${slot.id}'] = AttendanceEntry(
@@ -783,9 +790,7 @@ class AppController extends ChangeNotifier {
         tag: tag,
         eventName: eventName.trim(),
         reason: reason.trim(),
-        resolvedStatus:
-            dutySubjectResolutions['$key|$subjectId'] ??
-            dutyDateResolutions[key],
+        resolvedStatus: resolutionFor(eventName, subjectId),
       ),
     ];
     await _persist();
@@ -799,17 +804,25 @@ class AppController extends ChangeNotifier {
     String? eventName,
     String? reason,
   }) async {
-    dutyLeaves = dutyLeaves
-        .map(
-          (d) => d.id == id
-              ? d.copyWith(
-                  tag: tag,
-                  eventName: eventName?.trim(),
-                  reason: reason?.trim(),
-                )
-              : d,
-        )
-        .toList();
+    dutyLeaves = dutyLeaves.map((d) {
+      if (d.id != id) return d;
+      final newEvent = (eventName ?? d.eventName).trim();
+      final sameEvent =
+          newEvent.toLowerCase() == d.eventName.trim().toLowerCase();
+      return DutyLeave(
+        id: d.id,
+        date: d.date,
+        subjectId: d.subjectId,
+        tag: tag ?? d.tag,
+        eventName: newEvent,
+        reason: (reason ?? d.reason).trim(),
+        compensatedAttendanceId: d.compensatedAttendanceId,
+        slotId: d.slotId,
+        resolvedStatus: sameEvent
+            ? d.resolvedStatus
+            : resolutionFor(newEvent, d.subjectId),
+      );
+    }).toList();
     await _persist();
     notifyListeners();
   }
@@ -879,62 +892,19 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
-  Future<void> resolveDutyLeaves(
-    String date,
-    AttendanceStatus status, {
-    String? subjectId,
-  }) async {
-    if (subjectId == null) {
-      dutyDateResolutions[date] = status;
-      dutySubjectResolutions.removeWhere(
-        (key, value) => key.startsWith('$date|'),
-      );
-    } else {
-      dutySubjectResolutions['$date|$subjectId'] = status;
-    }
-    dutyLeaves = dutyLeaves
-        .map(
-          (d) =>
-              d.date == date && (subjectId == null || d.subjectId == subjectId)
-              ? d.copyWith(resolvedStatus: status)
-              : d,
-        )
-        .toList();
-    for (final d in dutyLeaves.where(
-      (d) =>
-          d.date == date &&
-          (subjectId == null || d.subjectId == subjectId) &&
-          d.slotId != null,
-    )) {
-      final id = '${d.date}|${d.slotId}';
-      final old = attendance[id];
-      if (old != null)
-        attendance[id] = AttendanceEntry(
-          date: old.date,
-          slotId: old.slotId,
-          subjectId: old.subjectId,
-          status: AttendanceStatus.dutyLeave,
-        );
-    }
-    await _persist();
-    notifyListeners();
-  }
-
-  AttendanceStatus? dutyResolution(String date, String subjectId) =>
-      dutySubjectResolutions['$date|$subjectId'] ?? dutyDateResolutions[date];
   AttendanceStatus? effectiveStatus(AttendanceEntry entry) {
     if (entry.status != AttendanceStatus.dutyLeave) return entry.status;
-    final leaves = dutyLeaves
-        .where((d) => d.date == entry.date && d.slotId == entry.slotId)
-        .toList();
-    return leaves.isEmpty
-        ? null
-        : dutyResolution(entry.date, entry.subjectId) ??
-              leaves.first.resolvedStatus;
+    for (final d in dutyLeaves) {
+      if (d.date == entry.date && d.slotId == entry.slotId) {
+        return d.resolvedStatus;
+      }
+    }
+    return null;
   }
 
   bool get hasUnsettledDutyLeaves =>
-      dutyLeaves.any((d) => dutyResolution(d.date, d.subjectId) == null);
+      dutyLeaves.any((d) => d.resolvedStatus == null);
+
   Future<void> setReminder(String time, bool enabled) async {
     reminderEnabled[time] = enabled;
     await _persist();
@@ -961,6 +931,37 @@ class AppController extends ChangeNotifier {
             .length /
         records.length *
         100;
+  }
+
+  SubjectProjection projectionFor(String subjectId) {
+    var present = 0;
+    var absent = 0;
+    for (final e in attendance.values) {
+      if (e.subjectId != subjectId || e.status == AttendanceStatus.off)
+        continue;
+      if (isCompensated(e.id)) continue;
+      final status = effectiveStatus(e);
+      if (status == AttendanceStatus.present) {
+        present++;
+      } else if (status == AttendanceStatus.absent) {
+        absent++;
+      }
+    }
+
+    var pendingDuty = 0;
+    var totalDuty = 0;
+    for (final d in dutyLeaves) {
+      if (d.subjectId != subjectId) continue;
+      totalDuty++;
+      if (d.resolvedStatus == null) pendingDuty++;
+    }
+
+    return SubjectProjection(
+      present: present,
+      absent: absent,
+      pendingDuty: pendingDuty,
+      totalDuty: totalDuty,
+    );
   }
 
   int safeSkipsForSubject(String subjectId) {
@@ -1766,6 +1767,36 @@ class TimetableCopyResult {
     required this.copiedDays,
     required this.copiedSlots,
   });
+}
+
+class SubjectProjection {
+  const SubjectProjection({
+    required this.present,
+    required this.absent,
+    required this.pendingDuty,
+    required this.totalDuty,
+  });
+
+  /// Present, including duty leaves resolved as present.
+  final int present;
+
+  /// Absent, including duty leaves resolved as absent.
+  final int absent;
+
+  /// Duty leaves with no Present/Absent resolution yet.
+  final int pendingDuty;
+
+  /// Every duty-leave record for the subject, pending or resolved.
+  final int totalDuty;
+
+  /// T + DU, where T = present + absent.
+  int get denominator => present + absent + pendingDuty;
+  bool get hasRecords => denominator > 0;
+
+  double get current => hasRecords ? present / denominator * 100 : 0;
+  double get expected =>
+      hasRecords ? (present + pendingDuty) / denominator * 100 : 0;
+  double get dutyShare => hasRecords ? totalDuty / denominator * 100 : 0;
 }
 
 @immutable

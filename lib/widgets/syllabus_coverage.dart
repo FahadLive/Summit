@@ -44,12 +44,17 @@ class SyllabusCoverageButton extends StatelessWidget {
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
           ),
-          builder: (_) => _CoverageEditor(
-            app: app,
-            date: date,
-            slot: slot,
-            course: course,
-            existing: coverage,
+          builder: (sheetContext) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+            ),
+            child: _CoverageEditor(
+              app: app,
+              date: date,
+              slot: slot,
+              course: course,
+              existing: coverage,
+            ),
           ),
         ),
         icon: Icon(
@@ -143,8 +148,12 @@ class _CoverageEditorState extends State<_CoverageEditor> {
         })
         .where((item) => item.$2.isNotEmpty)
         .toList();
-    return FractionallySizedBox(
-      heightFactor: .92,
+
+    final media = MediaQuery.of(context);
+    final availableHeight = media.size.height - media.viewInsets.bottom;
+
+    return SizedBox(
+      height: availableHeight * .92,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -195,6 +204,7 @@ class _CoverageEditorState extends State<_CoverageEditor> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
             child: TextField(
+              scrollPadding: const EdgeInsets.only(bottom: 120),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
                 hintText: 'Find a syllabus topic',

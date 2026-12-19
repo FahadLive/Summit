@@ -9,6 +9,8 @@ import '../widgets/syllabus_coverage.dart';
 import '../widgets/status_segmented_control.dart';
 import '../widgets/duty_leave_dialog.dart';
 
+const _projectionColor = Color(0xFF2F6B8A);
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.app});
   final AppController app;
@@ -357,15 +359,7 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: (p / 100).clamp(0, 1),
-                minHeight: 6,
-                color: barColor,
-                backgroundColor: AppColors.border,
-              ),
-            ),
+            _progressWithProjection(s.id, p, barColor),
             const SizedBox(height: 8),
             Text(
               !hasRecords
@@ -388,11 +382,79 @@ class HomeScreen extends StatelessWidget {
 
   // Helpers -------------------------------------------------------------------
 
+  Widget _progressWithProjection(String subjectId, double p, Color barColor) {
+    final proj = app.projectionFor(subjectId);
+    final showProjection = proj.hasRecords && proj.pendingDuty > 0;
+    final expected = showProjection ? proj.expected : p;
+    final gain = expected - proj.current;
+    final overGuideline = proj.dutyShare > 5;
+
+    final solid = (p / 100).clamp(0.0, 1.0);
+    final highlight = (expected / 100).clamp(0.0, 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            height: 6,
+            child: Stack(
+              children: [
+                Container(color: AppColors.border),
+                // Projected extension: low-opacity highlight behind the solid bar.
+                if (showProjection)
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: highlight,
+                    heightFactor: 1,
+                    child: Container(
+                      color: AppColors.dutyText.withValues(alpha: 0.25),
+                    ),
+                  ),
+                FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: solid,
+                  heightFactor: 1,
+                  child: Container(color: barColor),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (showProjection) ...[
+          const SizedBox(height: 6),
+          Text(
+            'If ${proj.pendingDuty} pending duty leave'
+            '${proj.pendingDuty == 1 ? '' : 's'} approved: '
+            '${proj.expected.toStringAsFixed(1)}% '
+            '(+${gain.toStringAsFixed(1)}%)',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.dutyText,
+            ),
+          ),
+        ],
+        if (proj.totalDuty > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Share of duty leave: ${proj.dutyShare.toStringAsFixed(1)}%',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: overGuideline ? FontWeight.w700 : FontWeight.w400,
+              color: overGuideline ? AppColors.dutyText : AppColors.muted,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   String? _dutyTagFor(DateTime date, LectureSlot slot) {
     for (final leave in app.dutyLeaves) {
       if (leave.date == dateKey(date) && leave.slotId == slot.id) {
-        final status =
-            app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending';
+        final status = leave.resolvedStatus?.label ?? 'Pending';
         return '${leave.displayLabel} · $status';
       }
     }

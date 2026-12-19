@@ -336,17 +336,12 @@ class ManageScreen extends StatelessWidget {
     final records = app.dutyLeaves
         .where((d) => d.tag == tag && d.eventName.trim() == event)
         .toList();
-
-    // One row per subject on each date, so the resolve menu works per group.
-    final groups = <String, List<DutyLeave>>{};
-    for (final r in records) {
-      groups.putIfAbsent('${r.date}|${r.subjectId}', () => []).add(r);
-    }
-    final keys = groups.keys.toList()
-      ..sort((a, b) => groups[b]!.first.date.compareTo(groups[a]!.first.date));
+    final subjectIds = records.map((d) => d.subjectId).toSet().toList()
+      ..sort((a, b) => app.subjectName(a).compareTo(app.subjectName(b)));
 
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 6),
       title: Text(
         event.isEmpty ? 'No program named' : event,
         style: TextStyle(
@@ -355,139 +350,141 @@ class ManageScreen extends StatelessWidget {
         ),
       ),
       subtitle: Text(
-        '${records.length} record${records.length == 1 ? '' : 's'}',
+        '${records.length} record${records.length == 1 ? '' : 's'} · '
+        '${subjectIds.length} subject${subjectIds.length == 1 ? '' : 's'}',
         style: const TextStyle(fontSize: 11, color: AppColors.muted),
       ),
-      children: [for (final key in keys) _recordTile(context, groups[key]!)],
+      children: [
+        for (final id in subjectIds)
+          _subjectRow(
+            context,
+            event,
+            id,
+            records.where((d) => d.subjectId == id).toList(),
+          ),
+      ],
     );
   }
 
-  Widget _recordTile(BuildContext context, List<DutyLeave> records) {
-    final first = records.first;
-    final resolution = app.dutyResolution(first.date, first.subjectId);
-    final reasons = records
-        .map((d) => d.reason.trim())
-        .where((r) => r.isNotEmpty)
-        .toSet()
-        .join(' · ');
-
-    return ListTile(
-      contentPadding: const EdgeInsets.only(left: 4),
-      dense: true,
-      onTap: () => _editRecords(context, records),
+  /// One decision per event and subject. Its dates are listed underneath.
+  Widget _subjectRow(
+    BuildContext context,
+    String event,
+    String subjectId,
+    List<DutyLeave> records,
+  ) {
+    records.sort((a, b) => b.date.compareTo(a.date));
+    return ExpansionTile(
+      tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+      childrenPadding: const EdgeInsets.only(left: 4, bottom: 4),
       title: Text(
-        '${_prettyDate(first.date)} · ${app.subjectName(first.subjectId)}',
+        app.subjectName(subjectId),
+        style: const TextStyle(fontWeight: FontWeight.w600),
       ),
-      subtitle: reasons.isEmpty
-          ? null
-          : Text(
-              reasons,
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-      trailing: _resolutionMenu(context, records, resolution),
+      subtitle: Text(
+        records.map((r) => _prettyDate(r.date)).join(', '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+      ),
+      trailing: _resolutionMenu(
+        context,
+        event,
+        subjectId,
+        records.first.resolvedStatus,
+      ),
+      children: [for (final r in records) _recordTile(context, r)],
     );
   }
+
+  Widget _recordTile(BuildContext context, DutyLeave record) => ListTile(
+    dense: true,
+    contentPadding: const EdgeInsets.only(left: 8, right: 4),
+    onTap: () => _editRecord(context, record),
+    title: Text(_prettyDate(record.date)),
+    subtitle: record.reason.trim().isEmpty
+        ? null
+        : Text(
+            record.reason.trim(),
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+    trailing: IconButton(
+      tooltip: 'Remove this date',
+      icon: const Icon(
+        Icons.delete_outline,
+        size: 18,
+        color: AppColors.absentText,
+      ),
+      onPressed: () async {
+        await app.deleteDutyLeave(record.id);
+        if (context.mounted) _message(context, 'Duty leave date removed');
+      },
+    ),
+  );
 
   Widget _resolutionMenu(
     BuildContext context,
-    List<DutyLeave> records,
+    String event,
+    String subjectId,
     AttendanceStatus? resolution,
-  ) {
-    final first = records.first;
-    return PopupMenuButton<String>(
-      tooltip: 'Resolve duty leave',
-      onSelected: (choice) async {
-        final status = choice.endsWith('present')
-            ? AttendanceStatus.present
-            : AttendanceStatus.absent;
-        if (choice == 'delete') {
-          for (final record in records) {
-            await app.deleteDutyLeave(record.id);
-          }
-          if (context.mounted) _message(context, 'Duty leave records deleted');
-        } else if (choice.startsWith('date:')) {
-          await app.resolveDutyLeaves(first.date, status);
-          if (context.mounted) {
-            _message(
-              context,
-              'All duty leaves on this date marked ${status.label.toLowerCase()}',
-            );
-          }
-        } else {
-          await app.resolveDutyLeaves(
-            first.date,
-            status,
-            subjectId: first.subjectId,
-          );
-          if (context.mounted) {
-            _message(
-              context,
-              '${app.subjectName(first.subjectId)} marked ${status.label.toLowerCase()}',
-            );
-          }
-        }
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(
-          value: 'date:present',
-          child: Text('Resolve whole date · Present'),
+  ) => PopupMenuButton<String>(
+    tooltip: 'Decision for this event',
+    onSelected: (choice) async {
+      final status = switch (choice) {
+        'present' => AttendanceStatus.present,
+        'absent' => AttendanceStatus.absent,
+        _ => null,
+      };
+      await app.resolveDutyEvent(event, subjectId, status);
+      if (context.mounted) {
+        _message(
+          context,
+          status == null
+              ? 'Marked pending'
+              : '${app.subjectName(subjectId)} · $event marked '
+                    '${status.label.toLowerCase()}',
+        );
+      }
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'present', child: Text('Set as Present')),
+      PopupMenuItem(value: 'absent', child: Text('Set as Absent')),
+      PopupMenuDivider(),
+      PopupMenuItem(value: 'pending', child: Text('Mark pending')),
+    ],
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StatusChip(
+          label: resolution?.label ?? 'Pending',
+          color: resolution?.color ?? AppColors.duty,
+          foreground: resolution?.foreground ?? AppColors.dutyText,
         ),
-        PopupMenuItem(
-          value: 'date:absent',
-          child: Text('Resolve whole date · Absent'),
-        ),
-        PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'subject:present',
-          child: Text('This subject · Present'),
-        ),
-        PopupMenuItem(
-          value: 'subject:absent',
-          child: Text('This subject · Absent'),
-        ),
-        PopupMenuDivider(),
-        PopupMenuItem(value: 'delete', child: Text('Delete these records')),
+        const Icon(Icons.more_vert, size: 18),
       ],
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          StatusChip(
-            label: resolution?.label ?? 'Pending',
-            color: resolution?.color ?? AppColors.duty,
-            foreground: resolution?.foreground ?? AppColors.dutyText,
-          ),
-          const Icon(Icons.more_vert, size: 18),
-        ],
-      ),
-    );
-  }
+    ),
+  );
 
-  Future<void> _editRecords(
-    BuildContext context,
-    List<DutyLeave> records,
-  ) async {
-    final first = records.first;
+  Future<void> _editRecord(BuildContext context, DutyLeave record) async {
     final result = await showDutyLeaveDialog(
       context,
       app: app,
-      subjectName: app.subjectName(first.subjectId),
-      initialSubjectId: first.subjectId,
-      initialDate: DateTime.parse(first.date),
-      initialTag: first.tag,
-      initialEventName: first.eventName,
-      initialReason: first.reason,
+      subjectName: app.subjectName(record.subjectId),
+      initialSubjectId: record.subjectId,
+      initialDate: DateTime.parse(record.date),
+      initialTag: record.tag,
+      initialEventName: record.eventName,
+      initialReason: record.reason,
       title: 'Edit duty leave',
       confirmLabel: 'Save changes',
     );
     if (result == null || !context.mounted) return;
-    for (final record in records) {
-      await app.editDutyLeave(
-        record.id,
-        tag: result.tag,
-        eventName: result.eventName,
-        reason: result.reason,
-      );
-    }
+    await app.editDutyLeave(
+      record.id,
+      tag: result.tag,
+      eventName: result.eventName,
+      reason: result.reason,
+    );
     if (context.mounted) _message(context, 'Duty leave updated');
   }
 
@@ -707,7 +704,7 @@ class ManageScreen extends StatelessWidget {
           d.tag,
           d.eventName,
           d.reason,
-          app.dutyResolution(d.date, d.subjectId)?.label ?? 'Pending',
+          d.resolvedStatus?.label ?? 'Pending',
         ]);
       }
     }

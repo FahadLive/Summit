@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:home_widget/home_widget.dart';
 
 import 'config/app_config.dart';
 import 'data/local_store.dart';
@@ -6,10 +8,21 @@ import 'screens/calendar_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/manage_screen.dart';
 import 'screens/timetable_screen.dart';
-import 'state/app_controller.dart';
+import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
+import 'state/app_controller.dart';
 
-void main() => runApp(const AttendApp());
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && Platform.isAndroid) {
+    HomeWidget.registerInteractivityCallback(summitWidgetCallback);
+  }
+  runApp(const AttendApp());
+}
 
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 32});
@@ -147,24 +160,36 @@ class AttendApp extends StatefulWidget {
   State<AttendApp> createState() => _AttendAppState();
 }
 
-class _AttendAppState extends State<AttendApp> {
+class _AttendAppState extends State<AttendApp> with WidgetsBindingObserver {
   late final NotificationService notifications = NotificationService();
   late final AppController app;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     app = AppController(LocalStore());
-    app.addListener(_syncNotifications);
+    app.addListener(_onAppChanged);
     app.initialize();
   }
 
-  void _syncNotifications() {
+  void _onAppChanged() {
     notifications.sync(app);
+    // Keeps the home screen widget in step with every change in the app.
+    HomeWidgetService.sync(app);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A widget tap may have changed storage while the app was in the
+    // background, so reload when the app comes back.
+    if (state == AppLifecycleState.resumed) app.reload();
   }
 
   @override
   void dispose() {
-    app.removeListener(_syncNotifications);
+    WidgetsBinding.instance.removeObserver(this);
+    app.removeListener(_onAppChanged);
     app.dispose();
     super.dispose();
   }

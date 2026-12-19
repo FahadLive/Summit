@@ -688,8 +688,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   String? _dutyTagFor(LectureSlot slot) {
     for (final leave in app.dutyLeaves) {
       if (leave.date == dateKey(selected) && leave.slotId == slot.id) {
-        final resolution =
-            app.dutyResolution(leave.date, leave.subjectId)?.label ?? 'Pending';
+        final resolution = leave.resolvedStatus?.label ?? 'Pending';
         return '${leave.displayLabel} · $resolution';
       }
     }
